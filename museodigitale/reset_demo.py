@@ -66,7 +66,8 @@ def _riepilogo(oggi):
     fasce = [(servizi.data_locale(s.inizio_utc), s.capienza - n)
              for s, n in db.session.execute(select(Sessione, servizi.posti_attivi_sessione()))]
     storiche = sum(data < oggi for data, _ in fasce)
-    click.echo(f"Sessioni storiche: {storiche}, future: {len(fasce) - storiche}.")
+    odierne = sum(data == oggi for data, _ in fasce)
+    click.echo(f"Sessioni storiche: {storiche}, della giornata: {odierne}, future: {len(fasce) - storiche - odierne}.")
     for giorni in (7, 30):
         posti = [liberi for data, liberi in fasce if oggi < data <= oggi + timedelta(days=giorni)]
         click.echo(f"Prossimi {giorni} giorni: {sum(posti)} posti residui su {sum(n > 0 for n in posti)} fasce disponibili.")

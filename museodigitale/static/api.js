@@ -9,11 +9,18 @@ export async function richiesta(url, { metodo = "GET", dati, csrf } = {}) {
     headers,
     body: dati === undefined ? undefined : JSON.stringify(dati),
   });
-  const corpo = await risposta.json();
-  if (!risposta.ok) {
-    const errore = new Error(corpo.errore?.messaggio || "La richiesta non è riuscita.");
+  let corpo;
+  try {
+    corpo = await risposta.json();
+  } catch {
+    const errore = new Error("Il server ha restituito una risposta non leggibile. Riprova tra poco.");
     errore.stato = risposta.status;
-    errore.codice = corpo.errore?.codice;
+    throw errore;
+  }
+  if (!risposta.ok) {
+    const errore = new Error(corpo?.errore?.messaggio || "La richiesta non è riuscita.");
+    errore.stato = risposta.status;
+    errore.codice = corpo?.errore?.codice;
     throw errore;
   }
   return corpo;

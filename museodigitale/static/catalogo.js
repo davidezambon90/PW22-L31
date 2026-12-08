@@ -207,6 +207,7 @@ function formulaScelta() {
 }
 
 async function scegliVisita(elemento, accesso = null) {
+  if (prenotazioneInCorso) return;
   const visita = { id: accesso?.visita_id ?? elemento.id, modalita: elemento.modalita, titolo: elemento.titolo };
   esperienzeScelte.set(visita.modalita, visita.id);
   if (accesso) sessioniScelte.set(visita.id, accesso);
@@ -612,6 +613,10 @@ async function calcola() {
   try {
     const risposta = await richiesta("/api/preventivo", { metodo: "POST", dati });
     if (versione !== versioneQuote) return;
+    if (!Number.isInteger(risposta?.totale_cent) || typeof risposta.riferimento_preventivo !== "string"
+        || !risposta.riferimento_preventivo) {
+      throw new Error("Il preventivo ricevuto è incompleto.");
+    }
     quote = { ...dati, totale_cent: risposta.totale_cent, riferimento_preventivo: risposta.riferimento_preventivo };
     mostraTariffe(el("righe-preventivo"), risposta.dettaglio_tariffe);
     mostraDatiRiepilogo(risposta);
@@ -630,6 +635,9 @@ async function prenota(evento) {
   evento.preventDefault();
   if (!quote || prenotazioneInCorso || el("conferma-prenota").disabled) return;
   prenotazioneInCorso = true;
+  // Sospende mouse e tastiera sulle scelte senza alterare i singoli stati disabled.
+  const scelte = form.querySelector(".scelte-prenota");
+  scelte.inert = true;
   el("conferma-prenota").disabled = true;
   const dati = { ...quote, nome: form.elements.nome.value, email: form.elements.email.value };
   try {
@@ -663,6 +671,7 @@ async function prenota(evento) {
       mostraEsito(el("stato-prenota"), messaggio(errore), true);
     }
   } finally {
+    scelte.inert = false;
     prenotazioneInCorso = false;
     el("conferma-prenota").disabled = !quote;
   }
@@ -683,7 +692,7 @@ async function annulla(evento) {
       el("conferma").hidden = true;
       mostraEsito(el("stato-prenota"), "");
     }
-    if (visitaScelta) await caricaFasce();
+    if (visitaScelta && !prenotazioneInCorso) await caricaFasce();
     if (percorso === "giorno" && formGiorno.elements.data.value) caricaCatalogo();
   } catch (errore) {
     mostraEsito(el("stato-annulla"), messaggio(errore), true);

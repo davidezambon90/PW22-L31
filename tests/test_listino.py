@@ -117,3 +117,16 @@ def test_migrazione_listino_rollback_e_idempotenza(app, crea_visita, client, mon
     with closing(sqlite3.connect(percorso)) as copia:
         assert copia.execute("SELECT * FROM righe_tariffarie").fetchall() == storico
         assert copia.execute("SELECT prezzo_cent FROM voci_listino WHERE codice='intero'").fetchone() == (1400,)
+
+
+def test_conferma_legacy_con_campi_preventivo_facoltativi(client, crea_visita):
+    dati = {"sessione_id": crea_visita(capienza=10), "nome": "Ada", "email": "ada@example.com", "posti": 1}
+    preventivo = client.post("/api/preventivo", json=dati).json
+    totale, riferimento = preventivo["totale_cent"], preventivo["riferimento_preventivo"]
+    for campi in ({}, {"totale_cent": totale}, {"riferimento_preventivo": riferimento},
+                  {"totale_cent": totale, "riferimento_preventivo": riferimento}):
+        esito = client.post("/api/prenotazioni", json={**dati, **campi})
+        assert esito.status_code == 201 and esito.json["totale_cent"] == totale
+    for campi in ({"totale_cent": totale + 1}, {"riferimento_preventivo": "obsoleto"}):
+        esito = client.post("/api/prenotazioni", json={**dati, **campi})
+        assert esito.status_code == 409 and esito.json["errore"]["codice"] == "totale_modificato"

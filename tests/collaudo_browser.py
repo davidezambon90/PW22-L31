@@ -272,6 +272,43 @@ def _preventivo_obsoleto(pagina):
 
 
 
+def _conferma_in_attesa(pagina):
+    """Trattiene la conferma e verifica lo sblocco dopo una risposta HTTP non JSON."""
+    trattenute = []
+    url = "**/api/prenotazioni"
+    pagina.route(url, lambda route: trattenute.append(route))
+    conferma = pagina.get_by_role("button", name="Conferma prenotazione")
+    scelte = pagina.locator(".scelte-prenota")
+    try:
+        with pagina.expect_request(lambda richiesta: richiesta.url.endswith("/api/prenotazioni")) as richiesta:
+            conferma.click()
+        dati = richiesta.value.post_data_json
+        assert type(dati["totale_cent"]) is int and dati["riferimento_preventivo"]
+        assert scelte.evaluate("(elemento) => elemento.inert")
+        expect(conferma).to_be_disabled()
+        for selettore in ("#formula", "#fasce input:checked", "#qty-famiglia"):
+            assert pagina.locator(selettore).count() == 1
+            assert not pagina.locator(selettore).evaluate(
+                "(elemento) => { elemento.focus(); return document.activeElement === elemento; }"
+            )
+        expect(pagina.locator("#formula")).to_have_value("autonomo_mostra")
+        expect(pagina.locator("#qty-famiglia")).to_have_value("1")
+        expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
+        trattenute.pop().fulfill(status=502, content_type="text/html", body="<h1>Proxy</h1>")
+        expect(pagina.locator("#stato-prenota")).to_contain_text("risposta non leggibile")
+        expect(conferma).to_be_enabled()
+        assert not scelte.evaluate("(elemento) => elemento.inert")
+    finally:
+        pagina.unroute(url)
+
+    pagina.route("**/api/prova-http", lambda route: route.fulfill(status=503, content_type="text/plain", body="Errore"))
+    assert pagina.evaluate("""async () => {
+        const { richiesta } = await import("/static/api.js");
+        try { await richiesta("/api/prova-http"); }
+        catch (errore) { return errore.stato; }
+    }""") == 503
+
+
 def _prenota(pagina, admin, cartella):
     expect(pagina.get_by_role("button", name="Diminuisci Junior", exact=True)).to_be_disabled()
     pagina.get_by_role("button", name="Aumenta Bambini", exact=True).press("Enter")
@@ -300,6 +337,7 @@ def _prenota(pagina, admin, cartella):
     pagina.locator("#qty-intero").fill("0")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
     _preventivo_obsoleto(pagina)
+    _conferma_in_attesa(pagina)
     _modifica_tariffa(admin, "Studente", "9", "9,00", cartella)
     try:
         conferma = pagina.get_by_role("button", name="Conferma prenotazione")
@@ -312,6 +350,8 @@ def _prenota(pagina, admin, cartella):
         conferma.click()
         expect(pagina.locator("#messaggio-conferma")).to_contain_text("Prenotazione confermata")
         expect(pagina.locator("#dettaglio-conferma")).to_contain_text("83,00")
+        expect(pagina.locator("#codice-confermato")).to_be_focused()
+        assert not pagina.locator(".scelte-prenota").evaluate("(elemento) => elemento.inert")
     finally:
         _modifica_tariffa(admin, "Studente", "7", "7,00")
     codice = pagina.locator("#codice-confermato").input_value()

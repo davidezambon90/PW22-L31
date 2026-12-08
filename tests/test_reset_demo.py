@@ -3,11 +3,13 @@
 import sqlite3
 from collections import Counter
 from contextlib import closing
+from datetime import timedelta
 
 from sqlalchemy import select
 
 from museodigitale.modelli import Amministratore, OrarioMuseo, Prenotazione, Sessione, VoceListino, db
-from museodigitale import reset_demo
+from museodigitale import reset_demo, servizi
+from museodigitale.pianificazione import limiti_giorno
 
 RIFERIMENTO = "2035-06-08"
 
@@ -34,7 +36,7 @@ def fotografia(percorso):
     return dati
 
 
-def test_reset_riproducibile_e_con_orari_personalizzati(app, account_admin):
+def test_reset_riproducibile_e_con_orari_personalizzati(app, account_admin, monkeypatch):
     with app.app_context():
         for orario in db.session.scalars(select(OrarioMuseo)):
             orario.apertura = "10:20" if orario.giorno != 3 else None
@@ -62,6 +64,30 @@ def test_reset_riproducibile_e_con_orari_personalizzati(app, account_admin):
         assert db.session.get(OrarioMuseo, 3).apertura is None
         assert db.session.get(OrarioMuseo, 2).ultimo_ingresso == "14:30"
         assert db.session.get(VoceListino, "famiglia").prezzo_cent == 3300
+    inizio, fine = limiti_giorno(RIFERIMENTO)
+    monkeypatch.setattr(servizi, "ora_utc", lambda: inizio + timedelta(hours=12))
+    with app.app_context():
+        sessioni = db.session.execute(select(Sessione, servizi.posti_attivi_sessione())).all()
+        orari = {o.giorno: o for o in db.session.scalars(select(OrarioMuseo))}
+        for accesso, _ in sessioni:
+            data = accesso.inizio_utc.replace(tzinfo=servizi.UTC).astimezone(servizi.FUSO_MUSEO)
+            orario = orari[data.isoweekday()]
+            assert orario.apertura <= data.strftime("%H:%M")
+            assert (data + timedelta(minutes=accesso.durata_minuti)).strftime("%H:%M") <= orario.chiusura
+            if accesso.visita.modalita != "guidata":
+                assert data.strftime("%H:%M") <= orario.ultimo_ingresso
+        vicine = [(s, n) for s, n in sessioni if fine <= s.inizio_utc < fine + timedelta(days=7)]
+        for modalita in ("autonoma", "guidata"):
+            primo, secondo = next((s, m) for s, n in vicine if s.visita.modalita == modalita and s.capienza - n >= 8
+                                   for m, k in vicine if m.capienza - k >= 8 and servizi.abbinabili(s, m))
+            formula = "autonomo_mostra" if modalita == "autonoma" else "guidato_mostra"
+            esito = app.test_client().post("/api/preventivo", json={
+                "sessione_id": primo.id, "sessione_mostra_id": secondo.id,
+                "formula": formula, "quantita_tariffe": {"famiglia": 2},
+            })
+            assert esito.status_code == 200 and esito.json["posti"] == 8
+        dashboard = servizi.indicatori_dashboard("oggi")
+        assert dashboard["visite_future"] > 0 and dashboard["prenotazioni_attive"] > 0
     secondo = rigenera(app)
     assert secondo.exit_code == 0, (secondo.output, secondo.exception)
     assert dati == fotografia(percorso)
@@ -123,3 +149,26 @@ def test_verifica_segnala_id_e_non_scrive(app):
     assert f"Sessione {id_sessione}: capienza superata" in esito.output
     assert fotografia(percorso) == prima
     assert "origine incerta" in rigenera(app).output
+
+
+def test_verifica_tariffa_precedente_indipendente_dall_email(app):
+    app.config["MUSEO_AMBIENTE_DEMO"] = True
+    assert rigenera(app).exit_code == 0
+    with app.app_context():
+        ordine = db.session.scalar(select(Prenotazione).where(
+            Prenotazione.formula == "museo_guidato", Prenotazione.posti >= 3))
+        guida = next(r for r in ordine.righe_tariffarie if r.codice == "guida")
+        ordine.totale_cent += (ordine.posti - guida.quantita) * guida.prezzo_unitario_cent
+        guida.quantita = ordine.posti
+        db.session.commit()
+        identificativo = ordine.id
+    runner = app.test_cli_runner()
+    assert runner.invoke(args=["verifica-dati"]).exit_code == 0
+    with app.app_context():
+        ordine = db.session.get(Prenotazione, identificativo)
+        guida = next(r for r in ordine.righe_tariffarie if r.codice == "guida")
+        guida.quantita -= 1
+        ordine.totale_cent -= guida.prezzo_unitario_cent
+        db.session.commit()
+    esito = runner.invoke(args=["verifica-dati"])
+    assert esito.exit_code != 0 and "quantità incoerente per guida" in esito.output

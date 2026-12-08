@@ -50,7 +50,7 @@ def _controlla_sessioni(sessioni, mostre, errori, legacy):
                 fine_turni[sessione.guida_id] = (fine, sessione.id)
 
 
-def _verifica_righe(ordine, legacy):
+def _verifica_righe(ordine):
     """Usa esclusivamente gli importi salvati, anche per ordini con vecchie tariffe."""
     righe = ordine.righe_tariffarie
     if not righe:
@@ -73,7 +73,9 @@ def _verifica_righe(ordine, legacy):
         riga = per_codice.get(codice)
         attese = {ordine.posti}
         if codice in tariffe.PER_PRENOTAZIONE:
-            attese = {1, ordine.posti} if legacy else {1}
+            # Le righe non registrano la versione tariffaria. La vecchia guida e lo
+            # sconto potevano essere per persona, mentre oggi sono per prenotazione.
+            attese = {1, ordine.posti}
         if riga is None or riga.quantita not in attese:
             problemi.append(f"quantità incoerente per {codice}")
     audio = per_codice.get("audioguida")
@@ -112,8 +114,7 @@ def _controlla_prenotazioni(sessioni, errori, legacy):
                 or (mostra and (mostra.visita is None or not servizi.abbinabili(principale, mostra)))):
             errori.append(f"{identificativo}: formula o abbinamento incompatibile.")
             continue
-        definitivo = ordine.email.startswith("visitatore-definitivo-")
-        for problema in _verifica_righe(ordine, legacy=not definitivo):
+        for problema in _verifica_righe(ordine):
             errori.append(f"{identificativo}: {problema}.")
     for sessione in sessioni.values():
         if occupati[sessione.id] > sessione.capienza:

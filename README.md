@@ -90,7 +90,7 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 
 ## Dataset dimostrativo definitivo
 
-`reset-demo` rigenera 90 giorni di calendario per ciascun lato della data di riferimento, usando gli orari e i prezzi correnti. Il seed riproduce le composizioni e le quantità. I codici delle prenotazioni usano invece casualità sicura. In assenza di `--data-riferimento` lo scenario parte da oggi nel fuso Europe/Rome. `seed-demo` resta disponibile per il caricamento dimostrativo precedente.
+`reset-demo` rigenera la giornata di riferimento se il museo è aperto e 90 giorni di calendario su ciascun lato. Le fasce dimostrative lasciano tempo per la durata della visita entro la chiusura e rispettano l’eventuale ultimo ingresso. Gli importi provengono dal listino corrente. Il seed riproduce le composizioni e le quantità. I codici delle prenotazioni usano invece casualità sicura. In assenza di `--data-riferimento` lo scenario parte da oggi nel fuso Europe/Rome. `seed-demo` resta disponibile per il caricamento dimostrativo precedente.
 
 ### Rigenerare un volume dimostrativo esistente da PowerShell
 
@@ -122,6 +122,10 @@ docker compose exec app flask --app museodigitale verifica-dati
 ```
 
 Il ripristino riporta il database allo stato precedente al reset. La verifica può quindi segnalare incongruenze già presenti in quello stato.
+
+## Limiti del prototipo
+
+Flask usa il proprio server di sviluppo per l’esecuzione locale. Il login amministrativo è privo di rate limiting. Un’eventuale pubblicazione su Internet richiederebbe un server adatto alla produzione, HTTPS e ulteriori protezioni per autenticazione ed esposizione del servizio.
 
 ## Test e materiale per la relazione
 

@@ -357,6 +357,12 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale, *, definitive=False):
         if (casuale.random() < .14 if definitive else indice % 7 == 3):
             aggiungi(sessione, min(sessione.capienza, casuale.randint(1, 6)) if definitive else 2, annullata=True)
 
+    if definitive:
+        oggi = servizi.data_locale(adesso)
+        giornata = [s for s in sessioni if servizi.data_locale(s.inizio_utc) == oggi]
+        if giornata and not any(occupati[s.id] for s in giornata):
+            aggiungi(giornata[0], 1)
+
     # Un ingresso gratuito senza audioguida è sempre riconoscibile nelle prove.
     libera = next((s for s in sessioni if s.visita.modalita == "autonoma"
                    and s.inizio_utc > adesso and s.id not in riservate and residui(s) > 0), None)
@@ -476,13 +482,14 @@ def carica_demo():
 
 def _fasce_da_lasciare_libere(sessioni, mostre, adesso):
     """Riserva una coppia con almeno otto posti per ogni formula combinata."""
-    termine = servizi.data_locale(adesso) + timedelta(days=7)
+    oggi = servizi.data_locale(adesso)
+    termine = oggi + timedelta(days=7)
     libere = set()
     for modalita in ("autonoma", "guidata"):
         coppia = next((
             (accesso, mostra) for accesso in sessioni
             if accesso.visita.modalita == modalita and accesso.inizio_utc > adesso and accesso.capienza >= 8
-            and servizi.data_locale(accesso.inizio_utc) <= termine
+            and oggi < servizi.data_locale(accesso.inizio_utc) <= termine
             for mostra in mostre[servizi.data_locale(accesso.inizio_utc)]
             if mostra.capienza >= 8 and servizi.abbinabili(accesso, mostra)
         ), None)
@@ -492,13 +499,16 @@ def _fasce_da_lasciare_libere(sessioni, mostre, adesso):
     return libere
 
 
-def _fascia_finale(orario):
-    """Ultima fascia di ingresso prevista dagli orari locali del museo."""
-    ore, minuti = (int(parte) for parte in orario.chiusura.split(":"))
-    ultimo_minuto = ore * 60 + minuti - 1
+def _fascia_finale(orario, durata):
+    """Ultimo ingresso demo che lascia tempo per completare la visita."""
+    chiusura = time.fromisoformat(orario.chiusura)
+    ultimo_minuto = chiusura.hour * 60 + chiusura.minute - durata
+    if ultimo_minuto < 0:
+        return None
     ore, minuti = divmod(ultimo_minuto, 60)
     fascia = time(ore, minuti).isoformat(timespec="minutes")
-    return min(fascia, orario.ultimo_ingresso or fascia)
+    fascia = min(fascia, orario.ultimo_ingresso or fascia)
+    return fascia if fascia >= orario.apertura else None
 
 
 def _mostre_definitive(oggi, adesso):
@@ -533,15 +543,16 @@ def genera_definitivo(oggi, casuale):
     if not aperti:
         raise servizi.ErroreApplicativo(400, "demo_orari", "Il museo risulta chiuso tutta la settimana.")
     for inizio, fine in ((oggi - timedelta(days=90), oggi - timedelta(days=1)),
-                        (oggi + timedelta(days=1), oggi + timedelta(days=90))):
+                        (oggi, oggi + timedelta(days=90))):
         for giorno, orario in sorted(aperti.items()):
+            ultima = _fascia_finale(orario, collezione.durata_minuti)
+            if ultima is None:
+                continue
             # Le date espanse dalla ricorrenza mantengono lo stesso orario di apertura.
             dati = {"frequenza": "settimanale", "data_iniziale": inizio.isoformat(), "data_finale": fine.isoformat(),
-                    "giorni_settimana": [giorno], "fasce_orarie": sorted({orario.apertura, _fascia_finale(orario)})}
+                    "giorni_settimana": [giorno], "fasce_orarie": sorted({orario.apertura, ultima})}
             _programma(collezione, dati, 40, 75, include_storico=True)
     for scarto in range(-90, 91):
-        if scarto == 0:
-            continue
         giorno = oggi + timedelta(days=scarto)
         orario = aperti.get(giorno.isoweekday())
         if not orario:
@@ -551,9 +562,12 @@ def genera_definitivo(oggi, casuale):
         if _compatibile(giorno, orario.apertura, visita.durata_minuti, "guidata"):
             _programma(visita, dati, 15 + scarto % 6, visita.durata_minuti,
                        guide[scarto % len(guide)], include_storico=True)
-        if giorno in mostre:
-            _programma(mostre[giorno], {**dati, "fasce_orarie": [_fascia_finale(orario)]}, 20, 60,
-                       include_storico=True)
+        mostra = mostre.get(giorno)
+        if mostra:
+            ultima = _fascia_finale(orario, mostra.durata_minuti)
+            if ultima is not None:
+                _programma(mostra, {**dati, "fasce_orarie": [ultima]}, 20, mostra.durata_minuti,
+                           include_storico=True)
     _programma_mensile_definitivo(oggi, visite, guide, aperti)
     db.session.flush()
     sessioni = list(db.session.scalars(select(Sessione).order_by(Sessione.inizio_utc, Sessione.id)))
