@@ -169,9 +169,8 @@ def _preventivo_obsoleto(pagina):
         pagina.locator("#qty-gratuito").fill("3")
         expect(pagina.locator("#totale-preventivo")).to_contain_text("95,00")
         route, risposta = trattenute.pop()
-        with pagina.expect_response(lambda r: "/api/preventivo" in r.url) as obsoleta:
+        with pagina.expect_response(lambda r: "/api/preventivo" in r.url):
             route.fulfill(response=risposta)
-        obsoleta.value.finished()
         pagina.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         expect(pagina.locator("#totale-preventivo")).to_contain_text("95,00")
     finally:

@@ -26,6 +26,10 @@ Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file
 
 `crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. `seed-demo` è facoltativo e va eseguito manualmente sull’istanza dimostrativa. Il catalogo nuovo parte vuoto.
 
+### Aggiornamento da `d05032f`
+
+Per la rifinitura del modulo, dopo aver aggiornato il branch esegui `docker compose up -d --build` con lo stesso progetto Compose, volume e `SECRET_KEY`. Lo schema da `d05032f` supporta già questa versione.
+
 ### Aggiornamento di un volume SQLite della versione precedente
 
 Dalla stessa directory Compose usata in precedenza, conserva il volume `dati_museo`. Usa lo stesso nome di progetto Compose se ne avevi impostato uno esplicitamente.
@@ -65,7 +69,7 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 ## Dimostrazione
 
 - Nel catalogo puoi esplorare le tre sezioni o cercare le fasce di un giorno. La mostra in corso precede le future. In sua assenza viene messa in evidenza la prossima. Nell’archivio restano visibili descrizione e periodo.
-- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria e, quando applicabile, il biglietto famiglia. Il preventivo mostra le righe calcolate dal server. Si paga in loco.
+- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria e, quando applicabile, il biglietto famiglia. I contatori mostrano i prezzi e i requisiti del listino. Il preventivo si aggiorna automaticamente e la conferma si abilita quando il nuovo importo è disponibile. Si paga in loco.
 - In **Tariffe**, scegli una voce da modificare e salva l’importo in euro. La gratuità resta a zero e lo sconto di pacchetto può compensare al massimo i suoi supplementi. Un prezzo applicato a un ordine confermato resta nello storico. Se un preventivo aperto cambia, il sito presenta il nuovo calcolo e chiede una nuova conferma.
 - In **Panoramica**, seleziona il periodo delle sessioni, la tipologia o la categoria. Nel registro **Prenotazioni**, cerca un referente per nome o email. I pacchetti sono conteggiati una volta per persone e importo.
 - In **Programmazione**, controlla prima l’anteprima di date, orari e conflitti, poi conferma. In **Orari del museo**, imposta i sette giorni e controlla le sessioni già programmate da verificare.
@@ -83,7 +87,7 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
 Il collaudo genera nuovi record fittizi.
 
-- Biglietteria e servizi. [Listino](docs/screenshot/biglietti-tariffe.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
+- Biglietteria e servizi. [Listino](docs/screenshot/biglietti-tariffe.png) · [Modulo desktop](docs/screenshot/prenotazione.png) · [Modulo mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
 - Catture del sito pubblico. [Homepage](docs/screenshot/homepage.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
 - Catture dell’amministrazione. [Panoramica](docs/screenshot/dashboard.png) · [Tariffe](docs/screenshot/tariffe-admin.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
 - API, diagrammi e risultati del collaudo. [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md)

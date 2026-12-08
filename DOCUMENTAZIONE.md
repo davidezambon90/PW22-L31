@@ -778,3 +778,17 @@ La procedura PowerShell conserva volume e chiave. Dallo schema `f51c8a2`, la mig
 - Chromium con Playwright ha superato i viewport 1536×864 a scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Il test misura lo scorrimento del documento, l’assenza di uno scroll verticale nel contenuto amministrativo e la permanenza della barra. Verifica inoltre la disposizione delle quattro anagrafiche, la mostra in evidenza anche dopo un filtro e il menu pubblico. Nel percorso completo ha portato il prezzo studente da 7 a 9 €, verificato il passaggio del preventivo da 81 a 83 € con una seconda conferma e riletto 83 € nel registro dopo avere ripristinato il prezzo a 7 €. [Catture del collaudo](docs/screenshot)
 - In Docker Compose su Linux Cloud è stata usata una copia popolata con `f51c8a2`. `init-db` ha chiesto la migrazione. `migrate-db` ha creato il backup e caricato le undici voci iniziali. Le tabelle precedenti confrontate, incluse prenotazioni, righe storico-tariffarie e account, coincidevano con la copia e con il backup. Ripetendo migrazione e seed non sono stati aggiunti duplicati. La build Cloud ha usato la CA del proxy come segreto BuildKit in una copia temporanea del Dockerfile.
 - La sintassi JavaScript e le dipendenze Python sono state verificate. Tutti gli 11 diagrammi Mermaid sono stati resi in Chromium.
+
+## Rifinitura del modulo di prenotazione
+
+Il modulo dispone in due colonne le scelte della visita e i dati del referente, a sinistra, e i biglietti con il preventivo, a destra. Sullo schermo stretto segue lo stesso ordine in una colonna. I prezzi e i requisiti delle categorie provengono dal listino SQLite caricato all’apertura. La sezione famiglia confronta il pacchetto con il costo di due interi e due junior. Per la sola mostra si usa un unico contatore, con la tariffa prevista per l’esposizione.
+
+I pulsanti dei contatori aggiornano gli stessi campi numerici usati dalla tastiera. Il limite complessivo deriva dalla capienza residua e scende alla disponibilità più bassa se si abbinano due accessi. Gli ingressi gratuiti concorrono alla capienza. Le quantità determinano anche l’idoneità al pacchetto famiglia e il numero massimo di audioguide.
+
+Il preventivo conserva il debounce di 300 ms, la verifica delle risposte obsolete e l’endpoint `POST /api/preventivo`. Durante la richiesta il riepilogo rimane in vista con un’indicazione di attesa e la conferma disabilitata. Le righe allineano quantità e prezzi unitari ricevuti dal server. Se il listino cambia fra preventivo e conferma, il nuovo importo va confermato esplicitamente. L’aggiornamento riguarda il frontend e si applica al volume SQLite esistente senza migrazione.
+
+### Verifiche eseguite
+
+- **114 test pytest superati, 0 falliti, 0 saltati.**
+- Playwright con Chromium ha superato i sei viewport CSS da 1536×864 a 390×844, incluso 1536×864 con scala 1,25. Ha verificato tastiera e contatori, gruppo misto con gratuità, famiglia, limite dei partecipanti, audioguide, sola mostra, preventivo automatico, una risposta ritardata rispetto al preventivo più recente, variazione del listino, conferma e annullamento.
+- Le catture mostrano il modulo completo, a larghezza desktop e mobile. [Desktop](docs/screenshot/prenotazione.png) · [Mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo aggiornato](docs/screenshot/riepilogo-tariffe.png)
