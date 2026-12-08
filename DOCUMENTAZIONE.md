@@ -121,8 +121,9 @@ flowchart LR
     B -->|Richieste HTTP e JSON| R[Rotte Flask]
     R -->|Pagine Jinja, CSS, JavaScript e risposte JSON| B
     R --> S[Servizi Python]
-    R --> C[Sessioni Flask e CSRF]
-    C --> O[Flask-SQLAlchemy]
+    R --> C[Autenticazione e CSRF]
+    C -->|Cookie di sessione firmato| B
+    C -->|Verifica credenziali| O[Flask-SQLAlchemy]
     S --> O
     O --> D[(File SQLite)]
 ```
@@ -154,3 +155,89 @@ La prima build nel Cloud ha raggiunto il registry Docker, ma pip ha rifiutato il
 - `docker compose config` ha confermato il servizio unico, il volume SQLite e il binding predefinito su `127.0.0.1:8080`. L'avvio nel Cloud usa porte alternative poiché la porta 8080 è riservata ai servizi dell'ambiente.
 - Con Docker 29.9.2 e Compose v2.40.3 la build è riuscita usando la CA temporanea e la copia dei sorgenti con il proprietario corretto. In esecuzione è risultato attivo un solo container. Il collaudo ha verificato che Flask gira come utente `museo` e che il database è nel volume `/data`.
 - Dopo `docker compose down` e `up` l'identificativo del container era cambiato. Il login, la visita e la prenotazione sono rimasti disponibili. Lo stesso codice ha consentito di annullare la prenotazione e ripristinare i posti. Il collaudo Docker ha usato la porta host temporanea 18081.
+
+## Milestone 5 – Materiale per la relazione universitaria
+
+### Processo analizzato e obiettivi
+
+Il caso di studio è un museo simulato. Il processo di partenza ipotizza un calendario curato dal personale e prenotazioni annotate manualmente. Il personale registra ogni richiesta, verifica i posti a disposizione e aggiorna il registro dopo conferme e annullamenti. Il controllo si complica se due richieste per gli stessi posti vengono trattate nello stesso momento o se la capienza cambia mentre sono in corso prenotazioni.
+
+| Fase | Processo manuale simulato | Processo nel prototipo |
+| --- | --- | --- |
+| Programmazione | Il personale registra data, orario e capienza. | L'amministratore pubblica una visita futura dall'area riservata. |
+| Consultazione | Il visitatore chiede informazioni al personale. | Il catalogo web mostra le visite future e la disponibilità rilevata. |
+| Conferma | Il personale controlla il registro e annota i posti. | Il backend legge e conferma i posti dentro una transazione e consegna un codice al visitatore. |
+| Annullamento | Il personale identifica la prenotazione e aggiorna la disponibilità. | Il backend riconosce codice ed email, libera i posti e conserva lo storico. |
+| Controllo | Il personale conta prenotazioni e posti dal registro. | La dashboard calcola i conteggi e l'occupazione dalle prenotazioni attive. |
+
+L'obiettivo verificabile è mantenere ogni decisione sulla disponibilità coerente con i dati persistiti. Il risultato si può mostrare con due richieste per l'ultimo posto, con una riduzione di capienza concorrente e con la consultazione di una prenotazione dopo il riavvio del servizio. Il caso è simulato e i risultati riguardano il comportamento del software. I tempi di lavoro del museo e il risparmio di tempo del personale non sono stati misurati.
+
+### Riferimento API
+
+Le richieste con un corpo usano `Content-Type: application/json`. Le date nelle risposte API sono ISO 8601 in UTC, con suffisso `Z`. In creazione e modifica della visita il campo `inizio_locale` usa il formato `YYYY-MM-DDTHH:MM` nel fuso di Roma. I campi identificativi, la capienza e i posti sono interi positivi.
+
+| Metodo e percorso | Input o autorizzazione | Risposta in caso di successo |
+| --- | --- | --- |
+| `GET /api/visite` | Pubblico | `200`, array di visite future con `id`, `titolo`, `descrizione`, `inizio_utc`, `capienza` e `disponibilita`. |
+| `POST /api/prenotazioni` | `visita_id`, `nome`, `email`, `posti` | `201`, oggetto con `codice`, `visita_id` e `posti`. |
+| `POST /api/prenotazioni/annullamento` | `codice` ed `email` | `200` con `{"annullata": true}`, anche per una prenotazione già annullata. |
+| `GET /api/admin/sessione` | Cookie se presente | `200`, oggetto con `autenticato` e `csrf`. |
+| `POST /api/admin/login` | `username`, `password` e CSRF | `200`, cookie di sessione e oggetto con `autenticato` e nuovo `csrf`. |
+| `POST /api/admin/logout` | Sessione e CSRF | `200`, chiusura del cookie e `{"autenticato": false}`. |
+| `GET /api/admin/visite` | Sessione | `200`, visite future e passate con gli stessi campi del catalogo più `modificabile`. |
+| `POST /api/admin/visite` | Sessione, CSRF, `titolo`, `descrizione`, `inizio_locale`, `capienza` | `201`, visita creata con disponibilità iniziale. |
+| `PATCH /api/admin/visite/{id}` | Sessione, CSRF e almeno un campo ammesso in creazione | `200`, visita aggiornata con la disponibilità risultante. |
+| `GET /api/admin/visite/{id}/prenotazioni` | Sessione | `200`, array con `id`, `nome`, `email`, `posti`, `stato` e `creata_il`. Lo stato è `attiva` o `annullata`. |
+| `GET /api/admin/dashboard` | Sessione | `200`, oggetto con `visite_future`, `prenotazioni_attive`, `posti_prenotati`, `posti_totali` e `tasso_occupazione`. |
+
+Per una chiamata amministrativa, conservare il cookie restituito da `GET /api/admin/sessione` e inviare il valore `csrf` nell'header `X-CSRF-Token` durante il login. Per le scritture successive, usare il cookie autenticato e il token rinnovato dalla risposta al login. Il tasso di occupazione è una percentuale con al massimo una cifra decimale. Con capienza totale zero vale `null`.
+
+Esempio illustrativo del corpo di una prenotazione:
+
+```json
+{
+  "visita_id": 1,
+  "nome": "Ada Rossi",
+  "email": "ada@example.org",
+  "posti": 2
+}
+```
+
+Esempio del formato di risposta a un conflitto di capienza con HTTP `409`:
+
+```json
+{
+  "errore": {
+    "codice": "posti_insufficienti",
+    "messaggio": "I posti richiesti non sono più disponibili."
+  }
+}
+```
+
+| Stato HTTP | Significato nel prototipo |
+| --- | --- |
+| `400` | Corpo JSON malformato, input privo dei campi previsti, data di programmazione non valida o identificativo fuori intervallo. |
+| `401`, `403` | Credenziali errate, sessione richiesta o verifica CSRF fallita. |
+| `404` | Endpoint, visita o coppia codice–email non trovati. |
+| `405`, `413`, `415` | Metodo non consentito, richiesta troppo grande o corpo di tipo diverso da JSON. |
+| `409` | Capienza insufficiente, visita già iniziata o richiesta di spostamento con prenotazioni attive. |
+| `503` | Attesa sul database scaduta o collisione del codice di prenotazione. Il backend invia `Retry-After`. |
+
+### Materiale per il template Word
+
+| Sezione della relazione | Evidenza già disponibile |
+| --- | --- |
+| Contesto aziendale, obiettivi e requisiti | Processo manuale simulato, confronto con il processo digitalizzato e flussi per i due ruoli. |
+| Progettazione e scelte tecnologiche | Motivazioni nelle milestone 1–4, diagramma dei componenti, diagramma ER e diagramma di sequenza della prenotazione. |
+| Implementazione e documentazione API | Componenti descritti nel diario, contratto HTTP e codice nel repository. |
+| Validazione e riproducibilità | Risultati pytest, verifica concorrente su connessioni distinte, collaudi Chromium e prova di persistenza con ricreazione del container. |
+| Uso, limiti ed evoluzioni | README, vincoli del prototipo e note finali sotto. |
+
+Il prototipo opera con un database SQLite e un solo processo applicativo. Il lock di scrittura riguarda l'intero file. Le prove verificano casi funzionali e concorrenza mirata. Per un museo reale, la relazione può discutere come sviluppi futuri la misurazione del carico, la gestione del ciclo di vita dei dati personali e una procedura di backup e ripristino. Questi sviluppi non fanno parte del prototipo collaudato.
+
+### Verifiche finali eseguite
+
+- `python -m pytest -q` ha completato **44 test superati**. `pip check` e la verifica sintattica con `node --check` hanno avuto esito positivo.
+- Le **11 coppie metodo–percorso** della tabella API coincidono con quelle registrate nella mappa delle rotte Flask.
+- Con Mermaid 11.12.3 e Chromium sono stati analizzati e resi in formato SVG tutti e tre i diagrammi presenti nel documento. Mermaid è servito alla verifica della documentazione.
+- `git diff --check` ha verificato la formattazione della modifica finale.
