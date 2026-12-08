@@ -345,6 +345,8 @@ def test_famiglia_ordinata_anche_se_non_conveniente(admin_client, accessi, prezz
 def test_minori_accompagnati(client, accessi, categoria):
     dati = {"sessione_id": accessi["autonoma"]["id"], "quantita_tariffe": {categoria: 1, "gratuito": 1}}
     assert client.post("/api/preventivo", json=dati).json["errore"]["codice"] == "accompagnamento_richiesto"
+    senza_adulto = {**dati, "quantita_tariffe": {categoria: 2}, "accompagnamento": True}
+    assert client.post("/api/preventivo", json=senza_adulto).json["errore"]["codice"] == "accompagnamento_richiesto"
     assert client.post("/api/preventivo", json={**dati, "accompagnamento": "sì"}).status_code == 400
     esito = client.post("/api/preventivo", json={**dati, "accompagnamento": True})
     assert esito.json["posti"] == 2

@@ -1,7 +1,6 @@
 const testata = document.querySelector(".pagina-pubblica .testata");
 const menu = testata.querySelector(".menu-pubblico");
-const nav = testata.querySelector(".nav-pubblica");
-const mobile = matchMedia("(max-width: 760px)");
+const mobile = matchMedia("(max-width: 920px)");
 let riferimento = scrollY;
 
 function menuAperto() {
@@ -49,7 +48,7 @@ testata.addEventListener("keydown", (evento) => {
     menu.focus();
   }
 });
-nav.addEventListener("click", (evento) => {
+testata.addEventListener("click", (evento) => {
   if (evento.target.closest("a")) impostaMenu(false);
 });
 aggiornaTestata();

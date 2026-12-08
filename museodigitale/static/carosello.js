@@ -1,6 +1,7 @@
 /** Allinea i comandi alla posizione reale, anche dopo uno scorrimento touch o da tastiera. */
 export function collegaCarosello(elenco, controlli, indicatori, precedente, successiva) {
   let posizioni = [0];
+  let etichetta = "";
   const riduciMoto = matchMedia("(prefers-reduced-motion: reduce)");
 
   function vai(indice) {
@@ -33,14 +34,16 @@ export function collegaCarosello(elenco, controlli, indicatori, precedente, succ
     controlli.hidden = paginaUnica;
     precedente.hidden = paginaUnica;
     successiva.hidden = paginaUnica;
-    if (indicatori.childElementCount !== posizioni.length) {
+    if (!paginaUnica && indicatori.childElementCount !== posizioni.length) {
       indicatori.replaceChildren(...posizioni.map((_, i) => {
         const pulsante = document.createElement("button");
         pulsante.type = "button";
-        pulsante.setAttribute("aria-label", "Pagina " + (i + 1) + " delle visite guidate");
         pulsante.addEventListener("click", () => vai(i));
         return pulsante;
       }));
+    }
+    for (const [indice, pulsante] of [...indicatori.children].entries()) {
+      pulsante.setAttribute("aria-label", "Pagina " + (indice + 1) + " · " + etichetta);
     }
     segnaPagina();
   }
@@ -60,5 +63,12 @@ export function collegaCarosello(elenco, controlli, indicatori, precedente, succ
     vai(indice);
   });
   new ResizeObserver(aggiorna).observe(elenco);
-  return aggiorna;
+  return (nome) => {
+    etichetta = nome;
+    precedente.setAttribute("aria-label", "Pagina precedente · " + nome);
+    successiva.setAttribute("aria-label", "Pagina successiva · " + nome);
+    indicatori.setAttribute("aria-label", "Pagine · " + nome);
+    elenco.setAttribute("aria-label", "Carosello · " + nome);
+    aggiorna();
+  };
 }

@@ -121,17 +121,109 @@ def _apri_giorno(pagina, giorno):
     expect(pagina.locator("#elenco-giorno .visita").first).to_be_visible()
 
 
+def _calendario(pagina, giorno, cartella):
+    """Verifica il giorno preselezionato e la navigazione da tastiera tra i mesi."""
+    calendario = pagina.locator("#calendario-prenota")
+    selezionato = calendario.locator(f'[data-data="{giorno.isoformat()}"]')
+    expect(selezionato).to_have_attribute("aria-pressed", "true")
+    expect(pagina.locator("#fasce input:checked")).to_have_count(1)
+    chiuso = giorno - timedelta(days=giorno.weekday())
+    if chiuso.month == giorno.month:
+        expect(calendario.locator(f'[data-data="{chiuso.isoformat()}"]')).to_be_disabled()
+    expect(calendario.locator(".giorno-calendario:disabled").first).to_be_disabled()
+    prima = pagina.locator("#mese-prenota").inner_text()
+    calendario.get_by_role("button", name="Mese precedente").press("Enter")
+    expect(pagina.locator("#mese-prenota")).not_to_have_text(prima)
+    calendario.get_by_role("button", name="Mese successivo").press("Enter")
+    expect(selezionato).to_have_attribute("aria-pressed", "true")
+    selezionato.press("Enter")
+    expect(pagina.locator("#fasce input:checked")).to_have_count(1)
+    _screenshot(pagina, cartella, "calendario-prenotazione", "#calendario-prenota")
+
+
+def _sticky(pagina, cartella=None):
+    """Misura il riepilogo durante lo scroll naturale, sotto la testata."""
+    riepilogo = pagina.locator("#preventivo")
+    if pagina.viewport_size["width"] <= 850:
+        expect(riepilogo).to_have_css("position", "static")
+        return
+    expect(riepilogo).to_have_css("position", "sticky")
+    pagina.locator("#biglietti-prenota").evaluate("(el) => el.scrollIntoView({block: 'start'})")
+    pagina.evaluate("scrollBy(0, -180)")
+    y_prima = pagina.evaluate("scrollY")
+    y_riepilogo = riepilogo.bounding_box()["y"]
+    pagina.evaluate("scrollBy(0, 100)")
+    assert pagina.evaluate("scrollY") > y_prima
+    assert abs(riepilogo.bounding_box()["y"] - y_riepilogo) <= 1
+    assert y_riepilogo >= pagina.locator(".testata").bounding_box()["height"]
+    _screenshot(pagina, cartella, "riepilogo-sticky")
+
+
 def _scegli_pacchetto(pagina, giorno, titolo_mostra):
     """Parte dal giorno e sceglie i due accessi usando i dati effettivi dell’API."""
     _apri_giorno(pagina, giorno)
     card = pagina.locator("#elenco-giorno .visita").filter(has_text="Collezione permanente")
     card.get_by_role("button", name="Prenota Collezione permanente").click()
     pagina.get_by_label("Formula di visita").select_option("autonomo_mostra")
-    fascia = pagina.get_by_label("Fascia per la mostra")
+    fascia = pagina.get_by_label("Secondo accesso · mostra")
     opzione = fascia.locator("option").filter(has_text=titolo_mostra)
     expect(opzione).to_have_count(1)
     fascia.select_option(opzione.get_attribute("value"))
     expect(pagina.locator("#audioguide")).to_be_visible()
+
+
+def _combinazioni(pagina, giorno, titolo_mostra, cartella):
+    """Una stessa fascia della mostra rimane selezionata cambiando il tipo di primo accesso."""
+    _apri_giorno(pagina, giorno)
+    card = pagina.locator("#elenco-giorno .visita-mostra").filter(has=pagina.get_by_role("heading", name=titolo_mostra))
+    card.get_by_role("button", name=re.compile("Prenota")).click()
+    formule = pagina.get_by_label("Formula di visita")
+    expect(formule.locator("option")).to_have_count(5)
+    expect(formule).to_have_value("solo_mostra")
+    for formula in ("autonomo_mostra", "guidato_mostra"):
+        formule.select_option(formula)
+        if formula == "guidato_mostra":
+            esperienza = pagina.locator("#esperienza-prenota")
+            opzione = esperienza.get_by_role("option", name=re.compile("Esplorazioni guidate"))
+            expect(opzione).to_have_count(1)
+            esperienza.select_option(opzione.get_attribute("value"))
+        expect(pagina.locator("#mostra-abbinata-iniziale")).to_contain_text(titolo_mostra)
+        expect(pagina.locator("#scelta-sessione")).to_be_visible()
+        pagina.locator('#fasce input:enabled').first.check()
+        expect(pagina.locator("#fascia-mostra")).to_be_enabled()
+        secondo = pagina.locator("#fascia-mostra option:checked")
+        expect(secondo).to_contain_text(titolo_mostra)
+    pagina.locator("#qty-intero").fill("0")
+    famiglia = pagina.get_by_role("button", name="Aumenta Famiglia 2+2", exact=True)
+    famiglia.press("Enter")
+    famiglia.click()
+    expect(famiglia).to_be_disabled()
+    expect(pagina.locator("#visita-preventivo")).to_contain_text("8 partecipanti")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Famiglia 2+2")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("117,00")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("1 × 6,00")
+    _sticky(pagina, cartella)
+    if cartella is not None:
+        pagina.locator("#prenotazione").screenshot(path=cartella / "combinata-guidata.png", scale="css")
+        pagina.locator("#preventivo").screenshot(path=cartella / "due-famiglie.png", scale="css")
+    formule.select_option("museo_guidato")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("62,00")
+    formule.select_option("guidato_mostra")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("117,00")
+    pagina.locator("#qty-intero").fill("1")
+    pagina.locator("#qty-famiglia").fill("0")
+    _apri_giorno(pagina, giorno)
+    visita = pagina.locator("#elenco-giorno .visita-guidata").filter(has_text="Esplorazioni guidate").first
+    visita.get_by_role("button", name=re.compile("Prenota")).click()
+    expect(formule).to_have_value("museo_guidato")
+    formule.select_option("guidato_mostra")
+    expect(pagina.locator("#fasce input:checked")).to_have_count(1)
+    fascia = pagina.locator("#fascia-mostra")
+    mostra = fascia.locator("option").filter(has_text=titolo_mostra)
+    expect(mostra).to_have_count(1)
+    fascia.select_option(mostra.get_attribute("value"))
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("24,00")
+
 
 
 def _modifica_tariffa(pagina, nome, valore, atteso, cartella=None):
@@ -181,28 +273,31 @@ def _preventivo_obsoleto(pagina):
 
 
 def _prenota(pagina, admin, cartella):
-    famiglia = pagina.get_by_role("checkbox", name="Applica un biglietto famiglia")
-    expect(famiglia).to_be_disabled()
     expect(pagina.get_by_role("button", name="Diminuisci Junior", exact=True)).to_be_disabled()
-    pagina.get_by_role("button", name="Aumenta Intero", exact=True).press("Enter")
-    pagina.get_by_role("button", name="Aumenta Junior", exact=True).click(click_count=2)
-    expect(pagina.locator("#qty-junior")).to_have_value("2")
+    pagina.get_by_role("button", name="Aumenta Bambini", exact=True).press("Enter")
+    accompagnamento = pagina.get_by_label(re.compile("Confermo che un adulto"))
+    expect(accompagnamento).to_be_visible()
+    expect(pagina.locator("#stato-prenota")).to_contain_text("Conferma la presenza di un adulto")
+    accompagnamento.check()
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("26,00")
+    pagina.get_by_role("button", name="Diminuisci Bambini", exact=True).click()
+    pagina.locator("#qty-intero").fill("0")
+    pagina.get_by_role("button", name="Aumenta Famiglia 2+2", exact=True).press("Enter")
     pagina.locator("#qty-studente").fill("1")
     pagina.locator("#qty-gratuito").fill("1")
-    famiglia.check()
     pagina.locator("#audioguide").fill("2")
-    pagina.get_by_label("Nome e cognome del referente").fill("Ada Demo Clin")
+    nome = pagina.locator("#referente-prenota").get_by_label("Nome e cognome", exact=True)
+    nome.fill("Ada Demo Clin")
     pagina.locator("#email-prenota").fill("collaudo@example.com")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
-    expect(pagina.locator("#righe-preventivo")).to_contain_text("Biglietto famiglia")
-    expect(pagina.locator("#righe-preventivo")).to_contain_text("Gratuito")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Famiglia 2+2")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Gratuità")
     expect(pagina.locator("#righe-preventivo")).to_contain_text("Supplemento mostra abbinata")
     pagina.locator("#qty-intero").fill("10")
     expect(pagina.get_by_role("button", name="Conferma prenotazione")).to_be_disabled()
     expect(pagina.locator("#stato-prenota")).to_contain_text("da 1 a 10 partecipanti")
-    expect(pagina.get_by_label("Nome e cognome del referente")).to_have_value("Ada Demo Clin")
-    pagina.locator("#qty-intero").fill("2")
-    famiglia.check()
+    expect(nome).to_have_value("Ada Demo Clin")
+    pagina.locator("#qty-intero").fill("0")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
     _preventivo_obsoleto(pagina)
     _modifica_tariffa(admin, "Studente", "9", "9,00", cartella)
@@ -241,7 +336,7 @@ def _registro(pagina, giorno, stato):
     expect(record).to_contain_text("83,00")
     expect(record).to_contain_text(stato)
     record.get_by_text("Dettaglio tariffe", exact=True).click()
-    expect(record.get_by_text("Biglietto famiglia", exact=False)).to_be_visible()
+    expect(record.get_by_text("Famiglia 2+2", exact=False)).to_be_visible()
     ricerca = filtri.get_by_label("Nome o email del referente")
     ricerca.fill("ASSENTE")
     expect(pagina.locator("#stato-elenco-prenotazioni")).to_contain_text("Nessuna prenotazione")
@@ -263,49 +358,53 @@ def _annulla(pagina, codice):
 
 def _carosello(pagina, cartella=None, attese=14):
     """Verifica pagine, frecce e tastiera sul catalogo completo."""
-    elenco = pagina.locator("#elenco-guidata")
+    pagina.get_by_role("tab", name="Visita libera").click()
+    expect(pagina.locator("#elenco-catalogo .visita-autonoma")).to_be_visible()
+    expect(pagina.locator("#catalogo-avanti")).to_be_hidden()
+    _screenshot(pagina, cartella, "visita-libera", "#visite")
+    pagina.get_by_role("tab", name="Visita libera").press("ArrowRight")
+    expect(pagina.get_by_role("tab", name="Visite guidate")).to_be_focused()
+    elenco = pagina.locator("#elenco-catalogo")
     expect(elenco.locator(".visita")).to_have_count(attese)
-    expect(pagina.locator("#controlli-guidate")).to_be_visible()
-    _layout(pagina, ["#guidate-indietro", "#elenco-guidata", "#guidate-avanti"])
+    expect(pagina.locator("#controlli-catalogo")).to_be_visible()
+    _layout(pagina, ["#catalogo-indietro", "#elenco-catalogo", "#catalogo-avanti"])
     fascia = elenco.bounding_box()
-    for freccia in ("#guidate-indietro", "#guidate-avanti"):
+    for freccia in ("#catalogo-indietro", "#catalogo-avanti"):
         riquadro = pagina.locator(freccia).bounding_box()
         assert abs(riquadro["y"] + riquadro["height"] / 2 - fascia["y"] - fascia["height"] / 2) <= 1
-        if freccia == "#guidate-indietro":
+        if freccia == "#catalogo-indietro":
             assert riquadro["x"] + riquadro["width"] <= fascia["x"]
         else:
             assert riquadro["x"] >= fascia["x"] + fascia["width"]
-    assert pagina.locator("#pagine-guidate").bounding_box()["y"] >= fascia["y"] + fascia["height"]
+    assert pagina.locator("#controlli-catalogo").bounding_box()["y"] >= fascia["y"] + fascia["height"]
     if pagina.viewport_size["width"] >= 1000:
         assert elenco.evaluate("(elenco) => getComputedStyle(elenco).gridTemplateRows.split(' ').length") == 2
-    pagina.get_by_role("button", name="Pagina successiva delle visite guidate").click()
-    expect(pagina.get_by_role("button", name="Pagina 2 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
-    pagina.get_by_role("button", name="Pagina precedente delle visite guidate").click()
-    expect(pagina.get_by_role("button", name="Pagina 1 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
-    ultimo = pagina.locator("#pagine-guidate button").last
+    pagina.get_by_role("button", name="Pagina successiva · Visite guidate").click()
+    expect(pagina.get_by_role("button", name="Pagina 2 · Visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    pagina.get_by_role("button", name="Pagina precedente · Visite guidate").click()
+    expect(pagina.get_by_role("button", name="Pagina 1 · Visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    ultimo = pagina.locator("#controlli-catalogo button").last
     ultimo.click()
     expect(ultimo).to_have_attribute("aria-current", "true")
     elenco.press("Home")
-    expect(pagina.get_by_role("button", name="Pagina 1 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    expect(pagina.get_by_role("button", name="Pagina 1 · Visite guidate", exact=True)).to_have_attribute("aria-current", "true")
     elenco.evaluate("(elenco) => elenco.blur()")
-    _screenshot(pagina, cartella, "esperienze", "#catalogo-guidata")
+    _screenshot(pagina, cartella, "esperienze", "#visite")
 
 
 def _filtro_catalogo(pagina):
     """Verifica che una ricerca con una sola card nasconda comandi e ancore superflui."""
-    visite = pagina.locator("#elenco-guidata .visita")
+    pagina.get_by_role("tab", name="Visite guidate").click()
+    visite = pagina.locator("#elenco-catalogo .visita")
     titolo = visite.first.locator("h3").text_content()
     filtri = pagina.locator("#filtri-catalogo")
     filtri.get_by_label("Titolo").fill(titolo)
     filtri.get_by_role("button", name="Cerca", exact=True).click()
     expect(visite).to_have_count(1)
-    expect(pagina.locator("#guidate-avanti")).to_be_hidden()
-    expect(pagina.locator("#controlli-guidate")).to_be_hidden()
-    expect(pagina.locator("#link-autonoma")).to_be_hidden()
-    expect(pagina.locator("#link-mostra")).to_be_hidden()
+    expect(pagina.locator("#catalogo-avanti")).to_be_hidden()
+    expect(pagina.locator("#controlli-catalogo")).to_be_hidden()
     filtri.get_by_role("button", name="Azzera").click()
-    expect(pagina.locator("#guidate-avanti")).to_be_visible()
-    expect(pagina.locator("#link-mostra")).to_be_visible()
+    expect(pagina.locator("#catalogo-avanti")).to_be_visible()
 
 
 def _mostre_pubbliche(pagina, cartella=None):
@@ -316,7 +415,7 @@ def _mostre_pubbliche(pagina, cartella=None):
     expect(principale).to_have_count(1)
     expect(principale.locator(".categoria-visita")).to_contain_text("In corso")
     expect(principale.locator("img")).to_have_count(1)
-    scheda = pagina.locator("#mostre-secondarie .visita-mostra").first
+    scheda = pagina.locator("#elenco-catalogo .visita-mostra").first
     expect(scheda.locator(".categoria-visita")).to_contain_text("Prossimamente")
     expect(scheda.locator("img")).to_have_count(0)
     expect(scheda.locator('[data-icona="mostra"]')).to_be_visible()
@@ -326,11 +425,11 @@ def _mostre_pubbliche(pagina, cartella=None):
     expect(scheda.locator(".durata-visita")).to_contain_text("a persona")
     expect(scheda.locator(".scegli")).to_have_text("Scopri gli orari")
     colore_mostra = scheda.evaluate("(el) => getComputedStyle(el).backgroundColor")
-    colore_visita = pagina.locator("#elenco-guidata .visita").first.evaluate("(el) => getComputedStyle(el).backgroundColor")
-    assert colore_mostra != colore_visita
-    _screenshot(pagina, cartella, "mostre-temporanee", "#catalogo-mostra")
+    assert colore_mostra != "rgba(0, 0, 0, 0)"
+    _screenshot(pagina, cartella, "mostre-temporanee", "#visite")
     archivio = pagina.locator("#mostre-archivio")
-    archivio.locator("summary").click()
+    pagina.get_by_role("link", name="Archivio mostre", exact=True).click()
+    assert pagina.url.endswith("#mostre-archivio")
     archiviata = archivio.locator(".visita").first
     expect(archiviata.locator(".periodo-mostra")).to_be_visible()
     expect(archiviata.locator(".descrizione")).not_to_be_empty()
@@ -341,14 +440,14 @@ def _mostre_pubbliche(pagina, cartella=None):
 
 def _mostra_principale_da_filtri(pagina):
     """Con una sola mostra prossima il catalogo la mette in evidenza."""
-    titolo = pagina.locator("#mostre-secondarie h3").first.text_content()
+    titolo = pagina.locator("#elenco-catalogo h3").first.text_content()
     filtri = pagina.locator("#filtri-catalogo")
     filtri.get_by_label("Titolo").fill(titolo)
     filtri.get_by_role("button", name="Cerca", exact=True).click()
     principale = pagina.locator("#mostra-principale")
     expect(principale.locator("h3")).to_have_text(titolo)
     expect(principale.locator("img")).to_have_count(0)
-    expect(pagina.locator("#mostre-secondarie")).to_be_hidden()
+    expect(pagina.locator("#elenco-catalogo")).to_be_hidden()
     filtri.get_by_role("button", name="Azzera").click()
     expect(principale.locator(".categoria-visita")).to_contain_text("In corso")
 
@@ -386,10 +485,10 @@ def _testata_pubblica(pagina):
         biglietti.blur()
     pagina.evaluate("scrollTo(0, 0)")
     expect(testata).not_to_have_class(compatta)
-    expect(testata.locator("#nav-pubblica a")).to_have_count(3)
+    expect(testata.locator("#nav-pubblica a")).to_have_count(4)
     testata.get_by_role("link", name="Prenota", exact=True).click()
     expect(pagina.locator("#ricerca-giorno")).to_be_visible()
-    _collegamento_pubblico(pagina, "Esplora")
+    _collegamento_pubblico(pagina, "Visite e mostre")
     expect(pagina.locator("#ricerca-giorno")).to_be_hidden()
 
 
@@ -529,7 +628,7 @@ def _modifica_orario(browser, admin, giorno, mostra, cartella, base):
 
 def _scorri_touch(contesto, pagina):
     """Esegue un gesto orizzontale reale nel viewport con touch abilitato."""
-    elenco = pagina.locator("#elenco-guidata")
+    elenco = pagina.locator("#elenco-catalogo")
     elenco.evaluate("(nodo) => nodo.scrollIntoView({block: 'center'})")
     riquadro = elenco.bounding_box()
     y = int(riquadro["y"] + min(60, riquadro["height"] / 2))
@@ -539,7 +638,7 @@ def _scorri_touch(contesto, pagina):
     for scarto in (45, 105, 175, 240, 280):
         cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": destra - scarto, "y": y}]})
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-    pagina.wait_for_function("document.querySelector('#elenco-guidata').scrollLeft > 50")
+    pagina.wait_for_function("document.querySelector('#elenco-catalogo').scrollLeft > 50")
     cdp.detach()
 
 
@@ -557,18 +656,18 @@ def _viewports(browser, storage, base, giorno, mostra, cartella):
                 _scorri_touch(contesto, pagina)
             _mostre_pubbliche(pagina)
             _collegamento_pubblico(pagina, "Organizza la visita")
-            pagina.get_by_role("navigation", name="Organizza la visita").get_by_role("link", name="Richiedi informazioni").click()
+            pagina.get_by_role("navigation", name="Organizza la visita", exact=True).get_by_role("link", name="Richiedi informazioni").click()
             assert pagina.url.endswith("#richiedi-informazioni")
             expect(pagina.locator("#titolo-richiesta")).to_be_in_viewport()
             _scegli_pacchetto(pagina, giorno, mostra)
             _schede_per_giorno(pagina)
             expect(pagina.locator("#fascia-mostra option").filter(has_text=mostra)).to_contain_text("20 posti disponibili")
             _layout(pagina, [".barra", "#ricerca-giorno", "#form-prenota", "#fascia-mostra", "#form-annulla", "#form-informazioni"])
+            _sticky(pagina)
             if larghezza in (1536, 390):
-                pagina.locator("#qty-intero").fill("2")
-                pagina.locator("#qty-junior").fill("2")
+                pagina.locator("#qty-intero").fill("0")
+                pagina.locator("#qty-famiglia").fill("1")
                 pagina.locator("#qty-gratuito").fill("1")
-                pagina.locator("#famiglia").check()
                 expect(pagina.locator("#totale-preventivo")).to_contain_text("63,00")
                 if cartella is not None:
                     nome = "prenotazione" if larghezza == 1536 else "prenotazione-mobile"
@@ -584,9 +683,13 @@ def _viewports(browser, storage, base, giorno, mostra, cartella):
                 pagina.locator("#elenco-giorno .visita-mostra").get_by_role("button", name=re.compile("Prenota")).first.click()
                 expect(pagina.locator('#biglietti-prenota [data-categoria]:visible')).to_have_count(1)
                 expect(pagina.locator('#biglietti-prenota [data-categoria]:visible')).to_contain_text("10,00")
-                expect(pagina.locator("#campo-famiglia")).to_be_hidden()
+                expect(pagina.locator('[data-categoria="famiglia"]')).to_be_hidden()
                 expect(pagina.locator("#campo-audioguide")).to_be_hidden()
                 expect(pagina.locator("#totale-preventivo")).to_contain_text("10,00")
+            if larghezza == 390:
+                pagina.goto(base + "/#mostre-archivio")
+                expect(pagina.get_by_role("tab", name="Mostre temporanee")).to_have_attribute("aria-selected", "true")
+                expect(pagina.locator("#mostre-archivio .visita").first).to_be_in_viewport()
             pagina.goto(base + "/admin/login")
             _layout(pagina, ["#form-login", "#password"])
         with browser.new_context(**opzioni, storage_state=storage) as contesto:
@@ -632,6 +735,7 @@ def collauda(base, utente, password, chromium, cartella):
         pubblico.goto(base)
         expect(pubblico.locator(".visita").first).to_be_visible()
         _screenshot(pubblico, cartella, "homepage")
+        _screenshot(pubblico, cartella, "footer", ".piè-pagina")
         _carosello(pubblico, cartella)
         _mostre_pubbliche(pubblico, cartella)
         _mostra_principale_da_filtri(pubblico)
@@ -646,7 +750,9 @@ def collauda(base, utente, password, chromium, cartella):
         while giorno.weekday() not in (1, 2, 3, 4):
             giorno += timedelta(days=1)
         mostra = _gestione(admin, uuid4().hex[:6], giorno, cartella)
+        _combinazioni(pubblico, giorno, mostra, cartella)
         _scegli_pacchetto(pubblico, giorno, mostra)
+        _calendario(pubblico, giorno, cartella)
         codice = _prenota(pubblico, admin, cartella)
 
         filtro = _panorama(admin, giorno)

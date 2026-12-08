@@ -226,7 +226,8 @@ def _tariffe_demo(posti, modalita, indice):
     return {categoria: posti}
 
 
-def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra=None, annullata=False, prefisso="", gratuito=False):
+def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra=None,
+                       annullata=False, prefisso="", gratuito=False, quantita=None):
     modalita = sessione.visita.modalita
     formula = servizi.FORMULA_BASE[modalita]
     if mostra:
@@ -234,7 +235,8 @@ def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra
     audio = casuale.randint(0, posti) if modalita == "autonoma" and not gratuito else 0
     riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
     codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
-    quantita = {"gratuito": posti} if gratuito else _tariffe_demo(posti, modalita, numero)
+    if quantita is None:
+        quantita = {"gratuito": posti} if gratuito else _tariffe_demo(posti, modalita, numero)
     riepilogo = tariffe.importi(voci, formula, posti, audio, quantita)
     righe = servizi.righe_da_riepilogo(riepilogo)
     del riepilogo["dettaglio_tariffe"]
@@ -337,7 +339,13 @@ def _esempi_combinati_demo(adesso):
     mostre = [s for s, _ in righe if s.visita.modalita == "mostra"]
     voci = tariffe.voci_correnti()
     totale = 0
-    for indice, (modalita, posti) in enumerate((("autonoma", 9), ("guidata", 8)), start=1):
+    esempi = (
+        ("autonoma", {"famiglia": 2, "studente": 1}),
+        ("guidata", {"famiglia": 2}),
+        ("autonoma", {"famiglia": 1, "intero": 1, "bambini": 1, "gratuito": 1}),
+    )
+    for indice, (modalita, quantita) in enumerate(esempi, start=1):
+        posti = tariffe.persone_totali(quantita)
         if db.session.scalar(select(Prenotazione.id).where(
             Prenotazione.email == f"visitatore-combinati-{indice:03d}@example.com",
         ).limit(1)) is not None:
@@ -352,7 +360,7 @@ def _esempi_combinati_demo(adesso):
             museo, mostra = coppia
             db.session.add(_prenotazione_demo(
                 museo, posti, indice, adesso, Random(SEME + 10 + indice), voci,
-                mostra=mostra, prefisso="-combinati-",
+                mostra=mostra, prefisso="-combinati-", quantita=quantita,
             ))
             occupati[museo.id] += posti
             occupati[mostra.id] += posti

@@ -49,11 +49,16 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
     frammento.querySelector(".azioni").remove();
     return frammento;
   }
-  const unita = mostra ? " a persona" : " tariffa intera";
+  function prezzo(voce) {
+    const quota = voce.quota_prenotazione_cent;
+    return euro(voce.prezzo_persona_cent) + (mostra ? " a persona" : " tariffa intera")
+      + (quota ? " + " + euro(quota) + " per prenotazione" : "");
+  }
   frammento.querySelector(".durata-visita").textContent = perGiorno
     ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
-      .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent) + unita).join(" · ")
-    : [mostra ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + unita].filter(Boolean).join(" · ");
+      .map((voce) => voce.etichetta + " · " + prezzo(voce)).join(" · ")
+    : [mostra ? "" : durata, prezzo(tariffe[0]), modalita === "autonoma" ? "Audioguida facoltativa" : ""]
+      .filter(Boolean).join(" · ");
   if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata, mostra);
 
   const pulsante = frammento.querySelector(".scegli");

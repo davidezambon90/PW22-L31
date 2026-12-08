@@ -282,8 +282,12 @@ def _calcola_prenotazione(dati, sessione_id):
     accompagnamento = dati.get("accompagnamento", False)
     if type(accompagnamento) is not bool:
         raise ErroreApplicativo(400, "dati_non_validi", "Conferma la presenza di un accompagnatore adulto.")
-    if (quantita.get("bambini") or quantita.get("junior")) and not (quantita.get("famiglia") or accompagnamento):
-        raise ErroreApplicativo(400, "accompagnamento_richiesto", "Conferma la presenza di un adulto per bambini e junior.")
+    minori = quantita.get("bambini", 0) + quantita.get("junior", 0)
+    if minori and not quantita.get("famiglia"):
+        if minori == posti:
+            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Includi un biglietto per l’adulto accompagnatore.")
+        if not accompagnamento:
+            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Conferma la presenza di un adulto per bambini e junior.")
     if modalita == "mostra" and quantita.get("intero", 0) != posti:
         raise ErroreApplicativo(400, "tariffe_non_valide", "L’ingresso alla sola mostra ha una tariffa unica.")
     audioguide = dati.get("audioguide", 0)

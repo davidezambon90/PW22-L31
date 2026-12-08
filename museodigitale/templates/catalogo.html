@@ -20,8 +20,11 @@
   <button class="bordo menu-pubblico" type="button" aria-expanded="false" aria-controls="nav-pubblica" hidden>Menu</button>
   <nav class="nav-pubblica" id="nav-pubblica" aria-label="Navigazione principale">
     <a href="#museo">Il museo</a>
-    <a href="#visite" id="esplora-dal-menu">Esplora</a>
+    <a href="#visite">Visite e mostre</a>
     <a href="#biglietti">Organizza la visita</a>
+    <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg> Amministrazione
+    </a>
   </nav>
   <a class="pulsante prenota-link" id="prenota-dal-menu" href="#percorso-giorno">Prenota</a>
 {% endblock %}
@@ -57,7 +60,7 @@
       <div class="titolo-sezione">
         <div>
           <p class="soprattitolo"><span></span> Programma delle visite</p>
-          <h2 id="titolo-visite">Scegli la tua visita</h2>
+          <h2 id="titolo-visite">Visite e mostre</h2>
         </div>
         <p>Scegli un’esperienza e consulta i giorni e le fasce orarie disponibili.</p>
       </div>
@@ -79,40 +82,24 @@
       <p id="mostre-del-giorno" class="esito" hidden></p>
       <p id="stato-visite" class="esito" role="status">Caricamento delle visite…</p>
       <div id="elenco-visite">
-        <nav class="indice-catalogo" aria-label="Sezioni del catalogo">
-          <a href="#catalogo-autonoma" id="link-autonoma">Collezione permanente</a>
-          <a href="#catalogo-guidata" id="link-guidata">Visite guidate</a>
-          <a href="#catalogo-mostra" id="link-mostra">Mostre temporanee</a>
-          <a href="#mostre-archivio" id="link-archivio" hidden>Archivio mostre</a>
-        </nav>
-        <section class="sezione-catalogo" aria-labelledby="titolo-permanente" id="catalogo-autonoma">
-          <h3 id="titolo-permanente">Collezione permanente</h3>
-          <p>Visita la collezione al tuo ritmo. Puoi ritirare un’audioguida fisica in biglietteria.</p>
-          <div class="griglia-visite" id="elenco-autonoma"></div>
-        </section>
-        <section class="sezione-catalogo" aria-labelledby="titolo-guidate" id="catalogo-guidata">
-          <h3 id="titolo-guidate">Visite guidate</h3>
-          <p>Percorsi tematici con una guida del museo.</p>
-          <div class="cornice-carosello">
-            <button type="button" class="bordo freccia-carosello" id="guidate-indietro" aria-label="Pagina precedente delle visite guidate" hidden>←</button>
-            <div id="elenco-guidata" class="carosello-guidate" tabindex="0" role="region" aria-label="Carosello delle visite guidate"></div>
-            <button type="button" class="bordo freccia-carosello" id="guidate-avanti" aria-label="Pagina successiva delle visite guidate" hidden>→</button>
+        <div class="tab-catalogo" role="tablist" aria-label="Tipo di visita">
+          <button type="button" role="tab" id="catalogo-autonoma" aria-controls="pannello-catalogo" aria-selected="true">Visita libera</button>
+          <button type="button" role="tab" id="catalogo-guidata" aria-controls="pannello-catalogo" aria-selected="false" tabindex="-1">Visite guidate</button>
+          <button type="button" role="tab" id="catalogo-mostra" aria-controls="pannello-catalogo" aria-selected="false" tabindex="-1">Mostre temporanee</button>
+        </div>
+        <section class="sezione-catalogo" role="tabpanel" id="pannello-catalogo" aria-labelledby="catalogo-autonoma" tabindex="0">
+          <p id="descrizione-catalogo"></p>
+          <div id="mostra-principale" hidden></div>
+          <div class="cornice-carosello" id="cornice-catalogo">
+            <button type="button" class="bordo freccia-carosello" id="catalogo-indietro" aria-label="Pagina precedente" hidden>←</button>
+            <div id="elenco-catalogo" class="carosello-catalogo" tabindex="0" role="region" aria-label="Catalogo delle esperienze"></div>
+            <button type="button" class="bordo freccia-carosello" id="catalogo-avanti" aria-label="Pagina successiva" hidden>→</button>
           </div>
-          <div id="controlli-guidate" hidden>
-            <div class="pagine-carosello" id="pagine-guidate" role="group" aria-label="Pagine delle visite guidate"></div>
-          </div>
-        </section>
-        <section class="sezione-catalogo" aria-labelledby="titolo-mostre" id="catalogo-mostra">
-          <h3 id="titolo-mostre">Mostre temporanee</h3>
-          <p>Prenota un ingresso alla mostra oppure abbinalo al museo.</p>
-          <div id="elenco-mostra">
-            <div id="mostra-principale" hidden></div>
-            <div class="griglia-visite mostre-secondarie" id="mostre-secondarie" hidden></div>
-            <details class="archivio-mostre" id="mostre-archivio" hidden>
-              <summary>Archivio mostre</summary>
-              <div class="griglia-visite" id="elenco-mostra-archivio"></div>
-            </details>
-          </div>
+          <div class="pagine-carosello" id="controlli-catalogo" role="group" aria-label="Pagine del catalogo" hidden></div>
+          <details class="archivio-mostre" id="mostre-archivio" hidden>
+            <summary>Archivio mostre</summary>
+            <div class="griglia-visite" id="elenco-mostra-archivio"></div>
+          </details>
         </section>
       </div>
       <div id="elenco-giorno" class="griglia-visite" hidden></div>
@@ -148,61 +135,78 @@
           </div>
         </div>
         <form id="form-prenota" class="griglia-prenotazione" method="post">
-          <div>
+          <div class="scelte-prenota">
             <div class="campo"><label for="formula">Formula di visita</label><select id="formula" required></select></div>
-            <div class="campo"><label for="giorno-visita">Giorno della visita</label><select id="giorno-visita" disabled></select></div>
+            <div class="campo" id="campo-esperienza" hidden><label for="esperienza-prenota">Esperienza</label><select id="esperienza-prenota"></select></div>
+            <fieldset id="calendario-prenota" class="calendario-prenota">
+              <legend>Giorno della visita</legend>
+              <input id="giorno-visita" type="hidden">
+              <div class="calendario-mese">
+                <button type="button" class="bordo" data-mese="-1" aria-label="Mese precedente">‹</button>
+                <strong id="mese-prenota" tabindex="-1" aria-live="polite"></strong>
+                <button type="button" class="bordo" data-mese="1" aria-label="Mese successivo">›</button>
+              </div>
+              <div class="calendario-griglia" aria-hidden="true">
+                <span>Lun</span><span>Mar</span><span>Mer</span><span>Gio</span><span>Ven</span><span>Sab</span><span>Dom</span>
+              </div>
+              <div id="giorni-prenota" class="calendario-griglia" role="group" aria-labelledby="mese-prenota"></div>
+            </fieldset>
             <p id="stato-sessioni" role="status" class="esito"></p>
             <fieldset id="scelta-sessione" hidden>
-              <legend>Fasce orarie · ora di Roma</legend>
+              <legend id="titolo-fasce">Fasce orarie · ora di Roma</legend>
               <div id="fasce" class="fasce"></div>
             </fieldset>
             <button id="altre-sessioni" type="button" class="bordo" hidden>Mostra altri orari</button>
             <div id="campo-mostra" class="campo" hidden>
-              <label for="fascia-mostra">Fascia per la mostra</label><select id="fascia-mostra"></select>
+              <label for="fascia-mostra">Secondo accesso · mostra</label><select id="fascia-mostra"></select>
               <small id="nota-mostra"></small>
             </div>
-            <div class="referente-prenota" id="referente-prenota" hidden>
-              <div class="campo"><label for="nome">Nome e cognome del referente</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
-              <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
-            </div>
-          </div>
-          <div id="biglietti-prenota" hidden>
-            <fieldset class="selettore-tariffe" aria-describedby="limite-partecipanti">
-              <legend>Biglietti</legend>
-              {% for categoria in listino.categorie %}
-              <div class="riga-biglietto" data-categoria="{{ categoria.id }}">
-                <div>
-                  <label for="qty-{{ categoria.id }}">{{ categoria.etichetta }} <strong>{{ euro(categoria.prezzo_cent) }}</strong></label>
-                  <small id="requisiti-{{ categoria.id }}">{{ categoria.requisiti }}</small>
+            <p class="nota" id="mostra-abbinata-iniziale" hidden></p>
+            <button type="button" class="bordo" id="cambia-abbinamento" hidden>Scegli un’altra fascia della mostra</button>
+            <div id="biglietti-prenota" hidden>
+              <fieldset class="selettore-tariffe" aria-describedby="limite-partecipanti">
+                <legend>Scegli i tuoi biglietti</legend>
+                {% for categoria in listino.categorie %}
+                <div class="riga-biglietto" data-categoria="{{ categoria.id }}">
+                  <div>
+                    <label for="qty-{{ categoria.id }}">{{ categoria.etichetta }}</label>
+                    <small id="requisiti-{{ categoria.id }}">{{ categoria.requisiti }}</small>
+                  </div>
+                  <span class="prezzo-biglietto"><strong>{{ euro(categoria.prezzo_cent) }}</strong><small>per {{ 'pacchetto' if categoria.id == 'famiglia' else categoria.unita }}</small></span>
+                  {{ contatore('qty-' ~ categoria.id, categoria.etichetta, 1 if loop.first else 0, 'requisiti-' ~ categoria.id) }}
                 </div>
-                {{ contatore('qty-' ~ categoria.id, categoria.etichetta, 1 if loop.first else 0, 'requisiti-' ~ categoria.id) }}
+                {% endfor %}
+                <div class="riga-biglietto" data-categoria="solo_mostra" hidden>
+                  <label for="qty-mostra">Biglietto mostra</label>
+                  <span class="prezzo-biglietto"><strong>{{ euro((listino.formule|selectattr('id','equalto','solo_mostra')|first).prezzo_persona_cent) }}</strong><small>per persona</small></span>
+                  {{ contatore('qty-mostra', 'Biglietto mostra', 1) }}
+                </div>
+                <p id="limite-partecipanti" class="nota" aria-live="polite"></p>
+                <p id="nota-supplementi" class="nota">Requisiti delle agevolazioni verificati in biglietteria. I supplementi valgono anche per gli ingressi gratuiti.</p>
+                <label id="campo-accompagnamento" class="accompagnamento" hidden>
+                  <input type="checkbox" id="accompagnamento"> Confermo che un adulto accompagna bambini e junior con il proprio biglietto.
+                </label>
+              </fieldset>
+              <div class="riga-biglietto" id="campo-audioguide" hidden>
+                <label for="audioguide">Audioguide</label>
+                <span class="prezzo-biglietto"><strong id="prezzo-audioguida"></strong><small>per dispositivo</small></span>
+                {{ contatore('audioguide', 'Audioguide', 0, massimo=1) }}
               </div>
-              {% endfor %}
-              <div class="riga-biglietto" data-categoria="solo_mostra" hidden>
-                <label for="qty-mostra">Biglietto mostra <strong>{{ euro((listino.formule|selectattr('id','equalto','solo_mostra')|first).prezzo_persona_cent) }}</strong></label>
-                {{ contatore('qty-mostra', 'Biglietto mostra', 1) }}
-              </div>
-              <p id="limite-partecipanti" class="nota" aria-live="polite"></p>
-              <p id="nota-supplementi" class="nota">Requisiti verificati in biglietteria. Guida e mostra abbinata prevedono supplementi anche per gli ingressi gratuiti.</p>
-              <div id="campo-famiglia" class="opzione-famiglia">
-                <label><input id="famiglia" name="famiglia" type="checkbox" aria-describedby="requisiti-famiglia"> Applica un biglietto famiglia · {{ euro(listino.famiglia.prezzo_cent) }}</label>
-                {% set singoli = listino.categorie|selectattr('id','in',['intero','junior'])|sum(attribute='prezzo_cent') * 2 %}
-                <small id="requisiti-famiglia">Due interi e due junior. Acquistati separatamente {{ euro(singoli) }}.
-                  {% if singoli > listino.famiglia.prezzo_cent %}Risparmio {{ euro(singoli - listino.famiglia.prezzo_cent) }}.{% endif %} Supplementi a parte.</small>
-              </div>
-            </fieldset>
-            <div class="riga-biglietto" id="campo-audioguide" hidden>
-              <label for="audioguide">Audioguide <span id="prezzo-audioguida"></span> <small>per dispositivo</small></label>
-              {{ contatore('audioguide', 'Audioguide', 0, massimo=1) }}
-            </div>
-            <div class="conferma" id="preventivo">
-              <div class="testa-preventivo"><strong>Riepilogo</strong><small id="stato-preventivo" role="status"></small></div>
-              <ul id="righe-preventivo" class="dettaglio-tariffe" aria-label="Dettaglio delle tariffe"></ul>
-              <div class="totale-prenota"><span>Da pagare in loco</span><strong id="totale-preventivo">—</strong></div>
+              <fieldset class="referente-prenota" id="referente-prenota" hidden>
+                <legend>Dati del referente</legend>
+                <div class="campo"><label for="nome">Nome e cognome</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
+                <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+              </fieldset>
             </div>
             <p id="stato-prenota" class="esito" role="status" hidden></p>
-            <button id="conferma-prenota" type="submit" disabled>Conferma prenotazione</button>
           </div>
+          <aside class="conferma" id="preventivo" aria-labelledby="titolo-preventivo">
+            <div class="testa-preventivo"><h3 id="titolo-preventivo">La tua visita</h3><small id="stato-preventivo" role="status"></small></div>
+            <div id="visita-preventivo" class="visita-preventivo"></div>
+            <ul id="righe-preventivo" class="dettaglio-tariffe" aria-label="Dettaglio delle tariffe"></ul>
+            <div class="totale-prenota"><span>Da pagare in loco</span><strong id="totale-preventivo" aria-live="polite">—</strong></div>
+            <button id="conferma-prenota" type="submit" disabled>Conferma prenotazione</button>
+          </aside>
         </form>
         <div id="conferma" class="conferma" hidden>
               <strong>Riepilogo della prenotazione</strong>
@@ -241,24 +245,23 @@
         <h3>Ingresso alla collezione</h3>
         <dl class="listino-pubblico">
           {% for categoria in listino.categorie %}
-          <div><dt>{{ categoria.etichetta }} <small>{{ categoria.requisiti }}</small></dt><dd>{{ euro(categoria.prezzo_cent) }}</dd></div>
+          <div><dt>{{ categoria.etichetta }} <small>{{ categoria.requisiti }}</small></dt><dd>{{ euro(categoria.prezzo_cent) }} <small>per {{ categoria.unita }}</small></dd></div>
           {% endfor %}
-          <div><dt>{{ listino.famiglia.etichetta }} <small>Due interi e due junior 6–14 anni. Un pacchetto per prenotazione.</small></dt><dd>{{ euro(listino.famiglia.prezzo_cent) }}</dd></div>
         </dl>
       </div>
       <div class="scheda pannello-admin">
         <h3>Visite e servizi aggiuntivi</h3>
-        <p class="nota">Gli importi delle formule qui sotto sono per un partecipante con tariffa intera.</p>
+        <p class="nota">Tariffa intera per persona, più l’eventuale quota per prenotazione.</p>
         <dl class="listino-pubblico">
           {% for formula in listino.formule %}
-          <div><dt>{{ formula.etichetta }}</dt><dd>{{ euro(formula.prezzo_persona_cent) }}</dd></div>
+          <div><dt>{{ formula.etichetta }}</dt><dd>{{ euro(formula.prezzo_persona_cent) }} per persona{% if formula.quota_prenotazione_cent %}<small>+ {{ euro(formula.quota_prenotazione_cent) }} per prenotazione</small>{% endif %}</dd></div>
           {% endfor %}
           <div><dt>Audioguida fisica <small>Facoltativa durante la visita autonoma. Prezzo per dispositivo.</small></dt><dd>{{ euro(listino.prezzo_audioguida_cent) }}</dd></div>
         </dl>
-        <p class="nota">Le agevolazioni si applicano all’ingresso al museo. Guida e mostra abbinata prevedono questi importi a persona.</p>
+        <p class="nota">Le agevolazioni si applicano all’ingresso al museo. I supplementi dipendono dalla formula scelta.</p>
         <dl class="listino-pubblico">
           {% for riga in listino.supplementi %}
-          <div><dt>{{ riga.etichetta }}</dt><dd>{{ '+' if riga.prezzo_cent > 0 else '' }}{{ euro(riga.prezzo_cent) }}</dd></div>
+          <div><dt>{{ riga.etichetta }}</dt><dd>{{ '+' if riga.prezzo_cent > 0 else '' }}{{ euro(riga.prezzo_cent) }} <small>per {{ riga.unita }}</small></dd></div>
           {% endfor %}
         </dl>
       </div>

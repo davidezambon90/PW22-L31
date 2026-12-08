@@ -31,11 +31,34 @@
         </a>
         <p>Storie di viaggi, scienza e scoperte.</p>
       </div>
-      <nav aria-label="Collegamenti nel footer">
-        <a href="{{ url_for('pagine.catalogo') }}#visite">Visite</a>
+      <nav aria-label="Esplora">
+        <h2>Esplora</h2>
+        <a href="{{ url_for('pagine.catalogo') }}#catalogo-autonoma">Collezione permanente</a>
+        <a href="{{ url_for('pagine.catalogo') }}#catalogo-guidata">Visite guidate</a>
+        <a href="{{ url_for('pagine.catalogo') }}#catalogo-mostra">Mostre temporanee</a>
+        <a href="{{ url_for('pagine.catalogo') }}#mostre-archivio">Archivio mostre</a>
+      </nav>
+      <nav aria-label="Organizza la visita nel footer">
+        <h2>Organizza la visita</h2>
+        <a href="{{ url_for('pagine.catalogo') }}#biglietti">Biglietti e tariffe</a>
+        <a href="{{ url_for('pagine.catalogo') }}#orari-contatti">Orari e contatti</a>
+        <a href="{{ url_for('pagine.catalogo') }}#prima-di-salpare">Prima di salpare</a>
+        <a href="{{ url_for('pagine.catalogo') }}#servizi-museo">Servizi del museo</a>
+        <a href="{{ url_for('pagine.catalogo') }}#richiedi-informazioni">Richiedi informazioni</a>
+      </nav>
+      <nav aria-label="Collegamenti utili">
+        <h2>Collegamenti utili</h2>
         <a href="{{ url_for('pagine.catalogo') }}#annulla">Annulla prenotazione</a>
         <a href="{{ url_for('pagine.amministrazione') }}">Amministrazione</a>
       </nav>
+      <div class="social-demo">
+        <ul aria-label="Social del museo">
+          {% for nome, icona in [('Facebook','facebook'), ('Instagram','instagram'), ('LinkedIn','linkedin'), ('YouTube','youtube'), ('X','x')] %}
+          <li><svg role="img" aria-label="{{ nome }}" viewBox="0 0 24 24"><use href="{{ url_for('static', filename='media/social.svg') }}#{{ icona }}"/></svg></li>
+          {% endfor %}
+        </ul>
+        <p>Profili social dimostrativi</p>
+      </div>
       <p class="nota-legale">Museo immaginario sviluppato con MuseoDigitale<br>Project Work universitario PW22 · Corso L-31</p>
     </div>
   </footer>
