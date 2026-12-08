@@ -650,3 +650,17 @@ Il seed usa i giorni e le fasce compatibili con gli orari configurati. Conserva 
 | Controlli complementari | Sintassi JavaScript e dipendenze verificate. Le 45 coppie metodo–percorso delle tabelle corrispondono alla mappa Flask e i nove diagrammi Mermaid sono stati resi in Chromium. |
 
 Il collaudo Docker è stato eseguito su Linux Cloud. Compose ha confermato il volume persistente e il binding locale predefinito su 8080. Per la prova in Cloud sono state utilizzate la porta 18083 e una CA temporanea del proxy, passata alla build come segreto. Gli screenshot sono in [docs/screenshot](docs/screenshot).
+
+## Rifinitura del catalogo e del gestionale
+
+Il catalogo usa il template `modello-visita` e la funzione `creaScheda` di `schede-catalogo.js` sia per le esperienze sia per «Cerca per giorno». La ricerca giornaliera conserva l’orario selezionato e il pulsante «Prenota». Le mostre hanno un’icona propria e uno sfondo avorio. Le schede mostrano il periodo, la prossima fascia ricavata dall’API, il prezzo e il pulsante «Scopri gli orari». Le visite guidate hanno frecce laterali e indicatori sotto il carosello. Lo scorrimento touch e i comandi da tastiera agiscono sullo stesso elenco. I collegamenti interni al catalogo seguono le sezioni disponibili dopo l’applicazione dei filtri.
+
+Nel gestionale scorre l’area sotto le schede. I filtri di panoramica, sessioni, prenotazioni e richieste restano in alto quando il viewport è largo almeno 1081 px e alto almeno 700 px. Su schermi più compatti i filtri scorrono con la sezione per lasciare spazio ai risultati. Esperienze, Guide e Mostre temporanee condividono la griglia `gestione`, con elenco e modulo affiancati su desktop e impilati fino a 850 px. Aprendo una modifica, il focus passa al campo del titolo o del nome.
+
+Il primo collaudo ha rilevato che il nuovo collegamento «Informazioni» faceva debordare la testata pubblica a 768 px. Fino a 900 px la navigazione occupa ora una riga dedicata. L’intervento riguarda i template Jinja, CSS e JavaScript vanilla.
+
+### Verifiche eseguite
+
+- **83 test superati** con Python 3.12.14 e pytest 9.2.0. La verifica della sintassi dei moduli JavaScript è passata.
+- Il collaudo Playwright con Chromium su Linux ha superato i viewport CSS 1536×864 con fattore di scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Verifica frecce, indicatori, tastiera, gesto touch, ancore pubbliche, filtro del catalogo, schede per giorno, scorrimento interno e posizione dei filtri, disposizione delle anagrafiche e focus durante la modifica.
+- Sul database dimostrativo temporaneo il collaudo ha esercitato anche la creazione di guide, mostre ed esperienze, la programmazione, la prenotazione combinata, l’annullamento, gli orari, il registro e le richieste di informazioni. Le catture desktop mostrano il percorso pubblico e le viste gestionali. [Screenshot del collaudo](docs/screenshot)

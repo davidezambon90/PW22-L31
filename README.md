@@ -71,4 +71,8 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
     python tests/collaudo_browser.py --screenshot docs/screenshot
 
-Il collaudo genera nuovi record fittizi. Le catture sono in [docs/screenshot](docs/screenshot), comprese [esperienze](docs/screenshot/esperienze.png), [catalogo per giorno](docs/screenshot/catalogo.png), [dashboard](docs/screenshot/dashboard.png), [programmazione](docs/screenshot/pianificazione.png) e [orari e contatti](docs/screenshot/orari-contatti.png). Le API, i diagrammi e i risultati del collaudo sono in [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md).
+Il collaudo genera nuovi record fittizi.
+
+- Catture del sito pubblico. [Homepage](docs/screenshot/homepage.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
+- Catture dell’amministrazione. [Panoramica](docs/screenshot/dashboard.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
+- API, diagrammi e risultati del collaudo. [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md)
