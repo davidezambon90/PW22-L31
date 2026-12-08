@@ -132,3 +132,25 @@ flowchart LR
 - `python -m pytest -q` ha completato **44 test superati**. Le prove aggiunte comprendono hash e vincolo dello username, accesso, logout, CSRF, creazione e modifica delle visite, cambio dell'ora, storico, dashboard e contesa tra modifica della capienza e prenotazione.
 - Nel test di contesa, una prenotazione da due posti e la riduzione della capienza a un posto agiscono sulla stessa visita mediante client indipendenti. La prova verifica che solo una delle due operazioni riesca e che la disponibilità finale sia coerente.
 - `node --check` ha verificato il modulo amministrativo e `python -m pip check` la compatibilità delle dipendenze installate. Playwright e Chromium hanno verificato il percorso di accesso con credenziali errate e corrette, la creazione, il rifiuto di una capienza insufficiente, la modifica valida, gli indicatori, lo storico e il logout. Il collaudo ha usato due contesti del browser e ha verificato il layout amministrativo a 390 pixel.
+
+## Milestone 4 – Esecuzione riproducibile e persistenza
+
+### Attività e componenti
+
+- Il `Dockerfile` parte dall'immagine Python 3.12.14 slim, installa le dipendenze applicative e avvia Flask come utente `museo`. Il container esegue `init-db` prima di avviare il server.
+- `compose.yaml` definisce un servizio `app`, il binding locale di default `127.0.0.1:8080` e un volume nominato montato in `/data`. Il file del container è `/data/museo.sqlite3`.
+- Il README descrive installazione e avvio locale, creazione dell'amministratore, avvio con Compose, persistenza e test. L'installazione applicativa usa `requirements.txt`. Per ripetere i test si usa `requirements-dev.txt` nello stesso ambiente virtuale.
+
+### Scelte, soluzioni e limiti
+
+Le modalità condividono la stessa applicazione Flask, i modelli Code First e i comandi amministrativi. La persistenza locale usa il file in `instance/`; in Compose la vita del database è indipendente dalla ricreazione del container. Entrambe le modalità sono pensate per la dimostrazione su un indirizzo locale.
+
+La prima build nel Cloud ha raggiunto il registry Docker, ma pip ha rifiutato il certificato del proxy nell'immagine base. Il collaudo ha usato una copia temporanea del Dockerfile e un segreto BuildKit con la CA dell'ambiente per mantenere la verifica TLS. I file temporanei del collaudo sono esterni al repository. L'avvio ha inoltre evidenziato che i sorgenti della copia pulita avevano permessi restrittivi. Il Dockerfile assegna i file a `museo` durante la copia per consentire a Flask di leggerli con l'utente previsto.
+
+### Verifiche eseguite
+
+- Da una copia pulita dei file tracciati, la creazione del virtualenv e l'installazione delle dipendenze sono riuscite. `pip check` non ha rilevato incompatibilità e pytest ha completato **44 test superati**.
+- Con avvio locale da terminale, un collaudo HTTP ha verificato inizializzazione, login, creazione di una visita e prenotazione. Dopo il riavvio di Flask sullo stesso file sono stati verificati account, visita e prenotazione. L'annullamento ha ripristinato i due posti.
+- `docker compose config` ha confermato il servizio unico, il volume SQLite e il binding predefinito su `127.0.0.1:8080`. L'avvio nel Cloud usa porte alternative poiché la porta 8080 è riservata ai servizi dell'ambiente.
+- Con Docker 29.9.2 e Compose v2.40.3 la build è riuscita usando la CA temporanea e la copia dei sorgenti con il proprietario corretto. In esecuzione è risultato attivo un solo container. Il collaudo ha verificato che Flask gira come utente `museo` e che il database è nel volume `/data`.
+- Dopo `docker compose down` e `up` l'identificativo del container era cambiato. Il login, la visita e la prenotazione sono rimasti disponibili. Lo stesso codice ha consentito di annullare la prenotazione e ripristinare i posti. Il collaudo Docker ha usato la porta host temporanea 18081.
