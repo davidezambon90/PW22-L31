@@ -717,3 +717,64 @@ Il dataset nuovo distribuisce categorie, gratuità, famiglie, supplementi e audi
 - Il collaudo Docker Compose su Linux Cloud è partito da un database creato e popolato con `cdca7e5`. `init-db` ha rilevato la versione precedente. Dopo `migrate-db`, le tabelle confrontate coincidevano con la copia e con il backup. La seconda migrazione non ha creato un altro backup. Il seed ha aggiunto tre ordini tariffari. Alla seconda esecuzione non ha aggiunto duplicati. Il controllo delle chiavi esterne è passato. La build Cloud ha richiesto la CA del proxy come segreto BuildKit in una copia temporanea del Dockerfile.
 - La sintassi JavaScript e le dipendenze Python sono state verificate. Tutti i 10 diagrammi Mermaid del documento sono stati resi in Chromium.
 - Il collaudo Playwright con Chromium ha superato i viewport CSS 1536×864 a scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Ha verificato il menu da tastiera, la testata in scorrimento, il carosello touch, gli stati delle mostre, il preventivo misto, l’annullamento e l’orario anticipato del caffè. Durante il collaudo il ridimensionamento della testata poteva innescare uno scorrimento compensativo di Chromium. La pagina pubblica ora disabilita quella compensazione. Dopo la correzione, la prova mirata sulla testata è passata cinque volte per ciascun viewport. [Catture del collaudo](docs/screenshot)
+
+## Listino configurabile e nuova navigazione del gestionale
+
+### Listino corrente e prezzi storici
+
+La tabella `voci_listino` contiene le undici voci correnti, identificate dal codice tariffario. Gli importi sono centesimi interi e la descrizione spiega la voce nel gestionale. I valori iniziali sono usati da `init-db` e `migrate-db` per inserire le voci assenti. Il sito pubblico, il preventivo, il seed e la conferma leggono gli importi da SQLite. Le regole dei pacchetti e le quantità ammesse restano nel codice.
+
+Quando l’amministratore salva una modifica, il servizio riserva la scrittura con `BEGIN IMMEDIATE` e aggiorna la sola voce corrente. La gratuità ha importo zero. Lo sconto può essere pari a zero o negativo e il suo valore assoluto non può superare la somma dei supplementi del pacchetto, anche quando si modifica uno dei supplementi. La validazione rifiuta importi non interi, segni incompatibili e codici sconosciuti.
+
+Il preventivo e la conferma leggono le voci una volta per operazione. La conferma usa la stessa transazione che verifica la capienza dei due accessi. Il browser invia il totale e un riferimento calcolato sulle quantità e sui prezzi unitari applicati. Se il listino è cambiato, il server risponde con `409` e la pagina chiede di controllare il nuovo riepilogo prima di confermare. Il riferimento rileva anche due variazioni che si compensano e lasciano lo stesso totale. Importi e righe già confermati restano nelle tabelle storiche e vengono letti dal registro, dalla dashboard e dalle viste amministrative.
+
+```mermaid
+erDiagram
+    PRENOTAZIONI ||--o{ RIGHE_TARIFFARIE : conserva
+    PRENOTAZIONI {
+        int id PK
+        int totale_cent
+    }
+    RIGHE_TARIFFARIE {
+        int prenotazione_id PK, FK
+        int posizione PK
+        string codice
+        int quantita
+        int prezzo_unitario_cent
+    }
+    VOCI_LISTINO {
+        string codice PK
+        string descrizione
+        int prezzo_cent
+    }
+```
+
+Il codice della riga storica identifica la voce applicata. Il suo prezzo è un valore registrato alla conferma e resta indipendente dalla voce corrente.
+
+### Contratti API
+
+| Metodo e percorso | Contratto |
+| --- | --- |
+| `GET /api/listino` | Restituisce la stessa struttura pubblica della versione precedente con valori letti da SQLite. L’HTML include la stessa fotografia per evitare una richiesta extra al caricamento. |
+| `GET /api/admin/tariffe` | Elenca le undici voci ordinate con `codice`, `etichetta`, `descrizione` e `prezzo_cent`. Richiede la sessione amministrativa. |
+| `PATCH /api/admin/tariffe/{codice}` | Aggiorna `prezzo_cent` intero e restituisce la voce aggiornata. Richiede sessione e CSRF. Restituisce `400` per una modifica non valida e `404` per un codice sconosciuto. |
+| `POST /api/preventivo` | Restituisce anche `riferimento_preventivo`, relativo alle righe applicate. |
+| `POST /api/prenotazioni` | Accetta il riferimento insieme a `totale_cent`. Se uno dei due è fornito e non coincide, risponde con `409 totale_modificato` e non crea una prenotazione. I client precedenti possono ancora confermare direttamente ai valori correnti. |
+| `GET /api/mostre` | Aggiunge `illustrazione` per la sola esposizione dimostrativa associata alla carta nautica esistente. |
+
+### Interfaccia e aggiornamento
+
+Il gestionale scorre come documento. La testata e i filtri seguono il contenuto. Solo la barra delle sezioni è sticky, con scorrimento orizzontale quando le schede non entrano nella larghezza disponibile. La nuova scheda Tariffe riusa la disposizione elenco e modulo delle altre anagrafiche. Quando si modifica una voce, il campo riceve il focus sotto la barra.
+
+Nel sito pubblico, «Esplora» riporta al catalogo delle esperienze e «Prenota» apre la ricerca per giorno. «Organizza la visita» raccoglie i collegamenti ai prezzi, agli orari, ai servizi e ai contatti. L’annullamento e l’accesso amministrativo sono raggiungibili dal footer. La mostra in corso ha precedenza nella composizione. In sua assenza viene evidenziata la prima per data di apertura tra le future. Le restanti rimangono consultabili e l’archivio conserva le mostre concluse.
+
+L’impaginazione non riprende siti museali esterni. Per il percorso dimostrativo sulle rotte è stata riutilizzata la carta nautica originale, già introdotta nel progetto con `e92d9d8`. Per le esposizioni prive di un’immagine associata, il riquadro usa uno sfondo grafico del progetto. [Asset locale](museodigitale/static/media/carta-nautica.webp)
+
+La procedura PowerShell conserva volume e chiave. Dallo schema `f51c8a2`, la migrazione salva il backup SQLite e crea soltanto `voci_listino` in una transazione. Una seconda esecuzione riconosce lo schema aggiornato. [Procedura e copia del backup](README.md#aggiornamento-di-un-volume-sqlite-della-versione-precedente)
+
+### Verifiche eseguite
+
+- **114 test pytest superati, 0 falliti, 0 saltati.** La suite copre autenticazione e CSRF, validazione, cambio dei prezzi, preventivi già aperti, letture concorrenti, storico, capienza, gruppi misti, famiglia, pacchetti e rollback della migrazione.
+- Chromium con Playwright ha superato i viewport 1536×864 a scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Il test misura lo scorrimento del documento, l’assenza di uno scroll verticale nel contenuto amministrativo e la permanenza della barra. Verifica inoltre la disposizione delle quattro anagrafiche, la mostra in evidenza anche dopo un filtro e il menu pubblico. Nel percorso completo ha portato il prezzo studente da 7 a 9 €, verificato il passaggio del preventivo da 81 a 83 € con una seconda conferma e riletto 83 € nel registro dopo avere ripristinato il prezzo a 7 €. [Catture del collaudo](docs/screenshot)
+- In Docker Compose su Linux Cloud è stata usata una copia popolata con `f51c8a2`. `init-db` ha chiesto la migrazione. `migrate-db` ha creato il backup e caricato le undici voci iniziali. Le tabelle precedenti confrontate, incluse prenotazioni, righe storico-tariffarie e account, coincidevano con la copia e con il backup. Ripetendo migrazione e seed non sono stati aggiunti duplicati. La build Cloud ha usato la CA del proxy come segreto BuildKit in una copia temporanea del Dockerfile.
+- La sintassi JavaScript e le dipendenze Python sono state verificate. Tutti gli 11 diagrammi Mermaid sono stati resi in Chromium.
