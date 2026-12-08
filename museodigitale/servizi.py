@@ -265,17 +265,7 @@ def modifica_visita(visita_id, dati):
     valori = _campi_visita(dati, parziale=True)
     with scrittura_visite():
         visita, occupati = visita_con_disponibilita(visita_id)
-        adesso = ora_utc()
-        inizio = valori.get("inizio_utc", visita.inizio_utc)
-        if visita.inizio_utc <= adesso:
-            raise ErroreApplicativo(409, "visita_iniziata", "Una visita già iniziata resta nello storico.")
-        if inizio <= adesso:
-            raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
-        if occupati and inizio != visita.inizio_utc:
-            raise ErroreApplicativo(409, "visita_prenotata", "Ci sono prenotazioni attive per questo orario.")
-        if valori.get("capienza", visita.capienza) < occupati:
-            raise ErroreApplicativo(409, "capienza_insufficiente", "La capienza è inferiore ai posti già prenotati.")
-
+        verifica_modifica_sessione(visita, occupati, valori)
         campi_comuni = valori.keys() & {"titolo", "descrizione"}
         if campi_comuni:
             totale = db.session.scalar(select(func.count()).where(Sessione.visita_id == visita.visita_id))
@@ -343,3 +333,17 @@ def aggiorna_sessione(sessione, valori):
             raise ErroreApplicativo(409, "sessione_duplicata", "Una sessione esiste già a questo orario.")
     for campo, valore in valori.items():
         setattr(sessione, campo, valore)
+
+
+def verifica_modifica_sessione(visita, occupati, valori):
+    """Tutela lo storico e i posti già confermati durante una modifica."""
+    adesso = ora_utc()
+    inizio = valori.get("inizio_utc", visita.inizio_utc)
+    if visita.inizio_utc <= adesso:
+        raise ErroreApplicativo(409, "visita_iniziata", "Una visita già iniziata resta nello storico.")
+    if inizio <= adesso:
+        raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
+    if occupati and inizio != visita.inizio_utc:
+        raise ErroreApplicativo(409, "visita_prenotata", "Ci sono prenotazioni attive per questo orario.")
+    if valori.get("capienza", visita.capienza) < occupati:
+        raise ErroreApplicativo(409, "capienza_insufficiente", "La capienza è inferiore ai posti già prenotati.")

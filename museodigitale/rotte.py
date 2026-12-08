@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, servizi
+from . import autenticazione, pianificazione, servizi
 
 pagine = Blueprint("pagine", __name__)
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -150,3 +150,93 @@ def prenotazioni_admin(visita_id):
 @admin.get("/dashboard")
 def dashboard():
     return jsonify(servizi.indicatori_dashboard())
+
+
+def _pagina_richiesta():
+    return pianificazione.numero_pagina(request.args.get("pagina", "1"))
+
+
+def _elenco_esperienze():
+    return pianificazione.elenco_esperienze(
+        pagina=_pagina_richiesta(), ricerca=request.args.get("q", "").strip(),
+        categoria=request.args.get("categoria", ""), data=request.args.get("data"),
+    )
+
+
+@api.get("/esperienze")
+def esperienze_pubbliche():
+    return jsonify(_elenco_esperienze())
+
+
+@api.get("/esperienze/<int:visita_id>/date")
+def date_pubbliche(visita_id):
+    return jsonify(pianificazione.date_sessioni(visita_id))
+
+
+@api.get("/esperienze/<int:visita_id>/sessioni")
+def sessioni_pubbliche(visita_id):
+    return jsonify(pianificazione.elenco_sessioni(
+        pagina=_pagina_richiesta(), visita_id=visita_id, data=request.args.get("data")
+    ))
+
+
+@admin.get("/esperienze")
+def esperienze_admin():
+    return jsonify(_elenco_esperienze())
+
+
+@admin.post("/esperienze")
+def nuova_esperienza():
+    return jsonify(pianificazione.salva_esperienza(corpo_json())), 201
+
+
+@admin.patch("/esperienze/<int:visita_id>")
+def aggiorna_esperienza(visita_id):
+    return jsonify(pianificazione.salva_esperienza(corpo_json(), visita_id))
+
+
+@admin.get("/sessioni")
+def sessioni_admin():
+    visita = request.args.get("visita_id")
+    visita_id = pianificazione.id_query(visita) if visita is not None else None
+    return jsonify(pianificazione.elenco_sessioni(
+        pagina=_pagina_richiesta(), visita_id=visita_id,
+        data=request.args.get("data"), periodo=request.args.get("periodo", "future"),
+    ))
+
+
+@admin.post("/sessioni")
+def nuova_sessione():
+    return jsonify(pianificazione.crea_sessione(corpo_json())), 201
+
+
+@admin.patch("/sessioni/<int:sessione_id>")
+def aggiorna_sessione(sessione_id):
+    servizi.intero_positivo(sessione_id, "sessione_id")
+    return jsonify(pianificazione.modifica_sessione(sessione_id, corpo_json()))
+
+
+@admin.get("/sessioni/<int:sessione_id>/prenotazioni")
+def prenotazioni_sessione(sessione_id):
+    servizi.intero_positivo(sessione_id, "sessione_id")
+    return jsonify(servizi.elenco_prenotazioni(sessione_id))
+
+
+@admin.get("/programmazioni")
+def programmazioni_admin():
+    return jsonify(pianificazione.elenco_programmazioni(_pagina_richiesta()))
+
+
+@admin.post("/programmazioni")
+def nuova_programmazione():
+    return jsonify(pianificazione.salva_programmazione(corpo_json())), 201
+
+
+@admin.patch("/programmazioni/<int:regola_id>")
+def aggiorna_programmazione(regola_id):
+    return jsonify(pianificazione.salva_programmazione(corpo_json(), regola_id))
+
+
+@admin.post("/programmazioni/<int:regola_id>/genera")
+def genera_programmazione(regola_id):
+    return jsonify(pianificazione.rigenera_programmazione(regola_id))
