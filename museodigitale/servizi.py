@@ -13,10 +13,12 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import joinedload, selectinload
 
 from .modelli import MostraTemporanea, Prenotazione, RigaTariffaria, Sessione, Visita, db
-from .tariffe import CATEGORIE, FAMIGLIA, FORMULA_BASE, FORMULE, importi, listino
+from .tariffe import CATEGORIE, FAMIGLIA, FORMULA_BASE, FORMULE, importi, riferimento_preventivo, voce_amministrativa, voci_correnti
 
 FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
+# Mantiene esatti anche i totali dei gruppi rappresentati come numeri JSON.
+MASSIMO_PREZZO_CENT = (2**53 - 1) // 40
 FORMATO_EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 FORMATO_CODICE = re.compile(r"[A-Za-z0-9_-]{22}")
 MESSAGGIO_PAGAMENTO = (
@@ -111,6 +113,28 @@ def transazione_scrittura():
     except Exception:
         db.session.rollback()
         raise
+
+
+def aggiorna_prezzo(codice, dati):
+    """Modifica soltanto il listino corrente. Il blueprint admin controlla sessione e CSRF."""
+    prezzo = dati.get("prezzo_cent")
+    if dati.keys() != {"prezzo_cent"} or type(prezzo) is not int or abs(prezzo) > MASSIMO_PREZZO_CENT:
+        raise ErroreApplicativo(400, "importo_non_valido", "Indica un importo valido in centesimi interi.")
+    if (codice == "sconto_pacchetto" and prezzo > 0) or (codice != "sconto_pacchetto" and prezzo < 0):
+        raise ErroreApplicativo(400, "importo_non_valido", "Lo sconto deve essere pari a zero o negativo. Gli altri importi sono non negativi.")
+    if codice == "gratuito" and prezzo != 0:
+        raise ErroreApplicativo(400, "importo_non_valido", "La tariffa gratuita deve restare pari a zero.")
+
+    with transazione_scrittura():
+        voci = voci_correnti()
+        if codice not in voci:
+            raise ErroreApplicativo(404, "tariffa_inesistente", "Voce del listino non trovata.")
+        voce = voci[codice]
+        voce.prezzo_cent = prezzo
+        # Anche un ingresso gratuito deve avere un totale non negativo.
+        if sum(voci[c].prezzo_cent for c in FORMULE["guidato_mostra"][3]) < 0:
+            raise ErroreApplicativo(400, "sconto_non_valido", "Lo sconto non può superare i supplementi del pacchetto.")
+        return voce_amministrativa(voce)
 
 
 def posti_attivi_sessione():
@@ -245,8 +269,9 @@ def _calcola_prenotazione(dati, sessione_id):
 
     riepilogo = {
         "formula": formula, "etichetta_formula": FORMULE[formula][0], "posti": posti,
-        "audioguide": audioguide, "accessi": accessi, **importi(formula, posti, audioguide, quantita, famiglia),
+        "audioguide": audioguide, "accessi": accessi, **importi(voci_correnti(), formula, posti, audioguide, quantita, famiglia),
     }
+    riepilogo["riferimento_preventivo"] = riferimento_preventivo(riepilogo["dettaglio_tariffe"])
     return riepilogo, mostra_id
 
 
@@ -278,7 +303,9 @@ def prenota(dati):
         with transazione_scrittura():
             riepilogo, mostra_id = _calcola_prenotazione(dati, sessione_id)
             totale = dati.get("totale_cent", riepilogo["totale_cent"])
-            if type(totale) is not int or totale != riepilogo["totale_cent"]:
+            riferimento = dati.get("riferimento_preventivo", riepilogo["riferimento_preventivo"])
+            if (type(totale) is not int or totale != riepilogo["totale_cent"]
+                    or riferimento != riepilogo["riferimento_preventivo"]):
                 raise ErroreApplicativo(409, "totale_modificato", "Il totale è cambiato. Aggiorna il riepilogo.")
             db.session.add(Prenotazione(
                 sessione_id=sessione_id, sessione_mostra_id=mostra_id,

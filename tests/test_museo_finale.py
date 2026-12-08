@@ -7,8 +7,8 @@ from threading import Barrier
 import pytest
 from sqlalchemy import func, select
 
-from museodigitale import servizi, tariffe
-from museodigitale.modelli import Prenotazione, Sessione, db
+from museodigitale import servizi
+from museodigitale.modelli import Prenotazione, Sessione, VoceListino, db
 
 BASE = "/api/admin"
 GIORNO = "2035-06-05"
@@ -137,7 +137,7 @@ def test_mostre_periodi_inclusivi(admin_client, ora_fissa):
     ("guidata", "museo_guidato", 0, 3600), ("mostra", "solo_mostra", 0, 2000),
     ("autonoma", "autonomo_mostra", 2, 4200), ("guidata", "guidato_mostra", 0, 4800),
 ])
-def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, totale, monkeypatch):
+def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, totale):
     dati = dati_prenota(accessi[modo]["id"], formula=formula, audioguide=audio)
     if formula in {"autonomo_mostra", "guidato_mostra"}:
         dati["sessione_mostra_id"] = accessi["mostra"]["id"]
@@ -147,11 +147,10 @@ def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, to
     conferma = client.post("/api/prenotazioni", json={**dati, "totale_cent": totale})
     assert conferma.status_code == 201 and conferma.json["totale_cent"] == totale
     assert "biglietteria" in conferma.json["messaggio_pagamento"]
-    if modo == "mostra":
-        monkeypatch.setattr(tariffe, "SOLO_MOSTRA", 9999)
-    else:
-        etichetta, requisiti, _ = tariffe.CATEGORIE["intero"]
-        monkeypatch.setitem(tariffe.CATEGORIE, "intero", (etichetta, requisiti, 9999))
+    with app.app_context():
+        codice = "solo_mostra" if modo == "mostra" else "intero"
+        db.session.get(VoceListino, codice).prezzo_cent = 9999
+        db.session.commit()
     assert client.post("/api/preventivo", json=dati).json["totale_cent"] != totale
     with app.app_context():
         salvata = db.session.scalars(select(Prenotazione)).one()
@@ -297,3 +296,20 @@ def test_stati_mostre_e_archivio(app, admin_client, accessi, ora_fissa, monkeypa
         db.session.get(Sessione, accessi["mostra"]["id"]).inizio_utc = ora_fissa + timedelta(days=6)
         db.session.commit()
     assert client.post("/api/preventivo", json=dati_prenota(accessi["mostra"]["id"])).json["errore"]["codice"] == "mostra_non_prenotabile"
+
+
+def test_pacchetto_aggiornato_stesso_totale_richiede_riconferma(admin_client, accessi):
+    client, headers = admin_client
+    dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra", sessione_mostra_id=accessi["mostra"]["id"])
+    prima = client.post("/api/preventivo", json=dati).json
+    assert client.patch("/api/admin/tariffe/guida", json={"prezzo_cent": 700}, headers=headers).status_code == 200
+    nuovo = client.post("/api/preventivo", json=dati).json
+    assert nuovo["totale_cent"] == 5000
+    assert client.patch("/api/admin/tariffe/sconto_pacchetto", json={"prezzo_cent": -200}, headers=headers).status_code == 200
+    dati["totale_cent"] = prima["totale_cent"]
+    dati["riferimento_preventivo"] = prima["riferimento_preventivo"]
+    assert client.post("/api/prenotazioni", json=dati).status_code == 409
+    altro = client.post("/api/preventivo", json=dati).json
+    assert altro["totale_cent"] == prima["totale_cent"] == 4800
+    dati["riferimento_preventivo"] = altro["riferimento_preventivo"]
+    assert client.post("/api/prenotazioni", json=dati).status_code == 201

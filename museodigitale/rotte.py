@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, informazioni, museo, orari, pianificazione, servizi
+from . import autenticazione, informazioni, museo, orari, pianificazione, servizi, tariffe
 
 pagine = Blueprint("pagine", __name__)
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -51,7 +51,7 @@ def errore_http(errore):
 @pagine.get("/")
 def catalogo():
     """Mostra la pagina pubblica del museo."""
-    return render_template("catalogo.html", listino=servizi.listino())
+    return render_template("catalogo.html", listino=tariffe.listino())
 
 
 @api.get("/visite")
@@ -254,7 +254,17 @@ def _id_filtro(campo):
 
 @api.get("/listino")
 def listino_pubblico():
-    return jsonify(servizi.listino())
+    return jsonify(tariffe.listino())
+
+
+@admin.get("/tariffe")
+def listino_amministrativo():
+    return jsonify([tariffe.voce_amministrativa(voce) for voce in tariffe.voci_correnti().values()])
+
+
+@admin.patch("/tariffe/<codice>")
+def modifica_tariffa(codice):
+    return jsonify(servizi.aggiorna_prezzo(codice, corpo_json()))
 
 
 @api.get("/sessioni")

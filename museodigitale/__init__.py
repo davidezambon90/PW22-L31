@@ -10,6 +10,7 @@ from flask import Flask
 from flask.cli import with_appcontext
 from sqlalchemy import URL, event
 
+from .tariffe import inizializza_listino
 from .migrazione import migra_db, schema_precedente
 from .modelli import db
 from .orari import inizializza_orari
@@ -79,4 +80,5 @@ def inizializza_db():
             raise click.ClickException("Schema precedente rilevato. Esegui prima migrate-db.")
         db.metadata.create_all(connessione)
         inizializza_orari(connessione)
+        inizializza_listino(connessione)
     click.echo("Schema SQLite inizializzato.")

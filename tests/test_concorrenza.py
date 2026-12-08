@@ -28,12 +28,13 @@ def test_begin_immediate_sulla_connessione_della_prenotazione(app, client, crea_
         event.remove(motore, "after_cursor_execute", osserva)
 
     assert risposta.status_code == 201
-    assert len(traccia) == 4
+    assert len(traccia) == 5
     driver, _, inizio = traccia[0]
     assert inizio == "BEGIN IMMEDIATE"
     assert traccia[1][2].startswith("SELECT")
-    assert traccia[2][2].startswith("INSERT INTO prenotazioni")
-    assert traccia[3][2].startswith("INSERT INTO righe_tariffarie")
+    assert "FROM voci_listino" in traccia[2][2]
+    assert traccia[3][2].startswith("INSERT INTO prenotazioni")
+    assert traccia[4][2].startswith("INSERT INTO righe_tariffarie")
     assert all(connessione is driver and in_transazione for connessione, in_transazione, _ in traccia)
     assert not driver.in_transaction
 

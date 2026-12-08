@@ -1,0 +1,119 @@
+"""Listino amministrabile, preventivi aggiornati e storico indipendente."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import sqlite3
+
+import pytest
+from sqlalchemy import select
+
+from museodigitale import migrazione
+from museodigitale.modelli import Prenotazione, VoceListino, db
+
+API = "/api/admin/tariffe"
+
+
+def modifica(admin, codice, prezzo):
+    client, headers = admin
+    return client.patch(f"{API}/{codice}", json={"prezzo_cent": prezzo}, headers=headers)
+
+
+def test_listino_persistente_e_protetto(app, client, admin_client):
+    anonimo = app.test_client()
+    assert anonimo.get(API).status_code == 401
+    assert anonimo.patch(f"{API}/intero", json={"prezzo_cent": 1400}).status_code == 401
+    assert client.patch(f"{API}/intero", json={"prezzo_cent": 1400}).status_code == 403
+    attesi = {
+        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "gratuito": 0, "famiglia": 2800,
+        "solo_mostra": 1000, "guida": 600, "mostra_abbinata": 700, "sconto_pacchetto": -100, "audioguida": 200,
+    }
+    assert {v["codice"]: v["prezzo_cent"] for v in client.get(API).json} == attesi
+    assert modifica(admin_client, "intero", 1400).status_code == 200
+    assert app.test_cli_runner().invoke(args=["init-db"]).exit_code == 0
+    assert b"14,00" in anonimo.get("/").data
+    assert anonimo.get("/api/listino").json["formule"][0]["prezzo_persona_cent"] == 1400
+
+
+@pytest.mark.parametrize(("codice", "prezzo", "atteso"), [
+    ("intero", -1, 400), ("intero", True, 400), ("intero", 10.5, 400), ("intero", "100", 400),
+    ("intero", 2**63, 400), ("sconto_pacchetto", 1, 400), ("sconto_pacchetto", -1301, 400),
+    ("gratuito", 1, 400), ("inesistente", 100, 404),
+])
+def test_validazione_listino(admin_client, codice, prezzo, atteso):
+    assert modifica(admin_client, codice, prezzo).status_code == atteso
+
+
+def test_sconto_compatibile_anche_se_cambia_il_supplemento(admin_client):
+    assert modifica(admin_client, "sconto_pacchetto", -1300).status_code == 200
+    assert modifica(admin_client, "guida", 599).status_code == 400
+    client, _ = admin_client
+    assert next(v for v in client.get(API).json if v["codice"] == "guida")["prezzo_cent"] == 600
+
+
+def test_preventivo_storico_e_aggiornamento_concorrente(app, admin_client, crea_visita):
+    client, _ = admin_client
+    sessione_id = crea_visita(capienza=10)
+    dati = {"sessione_id": sessione_id, "nome": "Ada", "email": "ada@example.org", "posti": 1}
+    prima = client.post("/api/preventivo", json=dati).json
+    salva = {**dati, "totale_cent": 1200, "riferimento_preventivo": prima["riferimento_preventivo"]}
+    esito = client.post("/api/prenotazioni", json=salva)
+    assert esito.status_code == 201
+    assert modifica(admin_client, "intero", 1400).status_code == 200
+
+    def tenta(_):
+        with app.test_client() as visitatore:
+            return visitatore.post("/api/prenotazioni", json=salva).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as esecutore:
+        assert list(esecutore.map(tenta, range(2))) == [409, 409]
+    nuovo = client.post("/api/preventivo", json=dati).json
+    assert nuovo["totale_cent"] == 1400
+    salva.update(totale_cent=1400, riferimento_preventivo=nuovo["riferimento_preventivo"])
+    assert client.post("/api/prenotazioni", json=salva).status_code == 201
+    with app.app_context():
+        ordini = db.session.scalars(select(Prenotazione).order_by(Prenotazione.id)).all()
+        assert [p.totale_cent for p in ordini] == [1200, 1400]
+        assert [p.righe_tariffarie[0].prezzo_unitario_cent for p in ordini] == [1200, 1400]
+
+
+def test_famiglia_e_gruppo_misto_con_nuovi_importi(admin_client, crea_visita):
+    client, _ = admin_client
+    for codice, prezzo in (("famiglia", 3150), ("intero", 1400), ("studente", 800), ("audioguida", 250)):
+        assert modifica(admin_client, codice, prezzo).status_code == 200
+    dati = {
+        "sessione_id": crea_visita(capienza=10), "famiglia": True, "audioguide": 1,
+        "quantita_tariffe": {"intero": 3, "junior": 2, "studente": 1, "gratuito": 1},
+    }
+    esito = client.post("/api/preventivo", json=dati)
+    assert esito.status_code == 200
+    assert esito.json["posti"] == 7 and esito.json["totale_cent"] == 5600
+
+
+def test_migrazione_listino_rollback_e_idempotenza(app, crea_visita, client, monkeypatch):
+    dati = {"sessione_id": crea_visita(), "nome": "Ada", "email": "ada@example.org", "posti": 1}
+    assert client.post("/api/prenotazioni", json=dati).status_code == 201
+    percorso = app.config["DATABASE_PATH"]
+    with closing(sqlite3.connect(percorso)) as copia, copia:
+        copia.execute("DROP TABLE voci_listino")
+        storico = copia.execute("SELECT * FROM righe_tariffarie").fetchall()
+
+    def interruzione(_):
+        raise sqlite3.OperationalError("Interruzione simulata dopo la creazione della tabella")
+
+    runner = app.test_cli_runner()
+    with monkeypatch.context() as modifiche:
+        modifiche.setattr(migrazione, "inizializza_listino", interruzione)
+        assert runner.invoke(args=["migrate-db"]).exit_code == 1
+    with closing(sqlite3.connect(percorso)) as copia:
+        assert not copia.execute("SELECT name FROM sqlite_master WHERE name='voci_listino'").fetchall()
+    assert runner.invoke(args=["migrate-db"]).exit_code == 0
+    with app.app_context():
+        db.session.get(VoceListino, "intero").prezzo_cent = 1400
+        db.session.commit()
+    assert "già aggiornato" in runner.invoke(args=["migrate-db"]).output
+    for backup in percorso.parent.glob("test.backup-*.sqlite3"):
+        with closing(sqlite3.connect(backup)) as copia:
+            assert copia.execute("SELECT * FROM righe_tariffarie").fetchall() == storico
+    with closing(sqlite3.connect(percorso)) as copia:
+        assert copia.execute("SELECT * FROM righe_tariffarie").fetchall() == storico
+        assert copia.execute("SELECT prezzo_cent FROM voci_listino WHERE codice='intero'").fetchone() == (1400,)

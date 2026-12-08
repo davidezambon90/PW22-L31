@@ -9,7 +9,7 @@ import click
 from flask.cli import with_appcontext
 from sqlalchemy import select
 
-from . import museo, orari, pianificazione, servizi
+from . import museo, orari, pianificazione, servizi, tariffe
 from .modelli import Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni, Sessione, Visita, db
 
 PREFISSO_DEMO = "atlante-demo-v2-"
@@ -223,7 +223,7 @@ def _tariffe_demo(posti, modalita, indice):
     return {categoria: posti}, False
 
 
-def _prenotazione_demo(sessione, posti, numero, adesso, casuale, *, mostra=None, annullata=False, prefisso=""):
+def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra=None, annullata=False, prefisso=""):
     modalita = sessione.visita.modalita
     formula = servizi.FORMULA_BASE[modalita]
     if mostra:
@@ -232,7 +232,7 @@ def _prenotazione_demo(sessione, posti, numero, adesso, casuale, *, mostra=None,
     riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
     codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
     quantita, famiglia = _tariffe_demo(posti, modalita, numero)
-    riepilogo = servizi.importi(formula, posti, audio, quantita, famiglia)
+    riepilogo = tariffe.importi(voci, formula, posti, audio, quantita, famiglia)
     righe = servizi.righe_da_riepilogo(riepilogo)
     del riepilogo["dettaglio_tariffe"]
     return Prenotazione(
@@ -249,6 +249,7 @@ def _aggiunte_biglietteria(collezione, adesso):
     oggi = servizi.data_locale(adesso)
     esistenti = set(db.session.scalars(select(Sessione.inizio_utc).where(Sessione.visita_id == collezione.id)))
     settimana = orari.settimana()
+    voci = tariffe.voci_correnti()
     for scarto in range(1, 15):
         giorno = oggi + timedelta(days=scarto)
         apertura = settimana[giorno.isoweekday()].apertura
@@ -264,7 +265,7 @@ def _aggiunte_biglietteria(collezione, adesso):
             casuale = Random(SEME + 1)
             for numero, posti, annullata in ((3, 10, False), (4, 6, False), (6, 1, True)):
                 db.session.add(_prenotazione_demo(
-                    accesso, posti, numero, adesso, casuale, annullata=annullata, prefisso="-tariffe-",
+                    accesso, posti, numero, adesso, casuale, voci, annullata=annullata, prefisso="-tariffe-",
                 ))
             return 3
     raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la biglietteria demo.")
@@ -272,6 +273,7 @@ def _aggiunte_biglietteria(collezione, adesso):
 
 def _inserisci_prenotazioni(sessioni, adesso, casuale):
     """Distribuisce gruppi, pacchetti e annullamenti rispettando entrambe le capienze."""
+    voci = tariffe.voci_correnti()
     occupati = defaultdict(int)
     prenotazioni = []
     mostre = [s for s in sessioni if s.visita.modalita == "mostra"]
@@ -282,7 +284,7 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
 
     def aggiungi(sessione, posti, *, mostra=None, annullata=False):
         prenotazioni.append(_prenotazione_demo(
-            sessione, posti, len(prenotazioni) + 1, adesso, casuale, mostra=mostra, annullata=annullata,
+            sessione, posti, len(prenotazioni) + 1, adesso, casuale, voci, mostra=mostra, annullata=annullata,
         ))
         if not annullata:
             occupati[sessione.id] += posti

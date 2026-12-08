@@ -60,6 +60,8 @@ def _mostra(mostra, oggi=None):
         oggi = data_locale(servizi.ora_utc())
     return {
         "stato": stato_mostra(mostra, oggi),
+        # La carta nautica locale accompagna soltanto il percorso dimostrativo sulle rotte.
+        "illustrazione": "carta" if mostra.visita.codice_demo in {"atlante-demo-v3-corso", "atlante-demo-v2-mostra-0"} else None,
         "id": mostra.id, "visita_id": mostra.visita_id, "titolo": mostra.visita.titolo,
         "descrizione": mostra.visita.descrizione, "capienza_predefinita": mostra.visita.capienza_predefinita,
         "data_inizio": mostra.data_inizio.isoformat(), "data_fine": mostra.data_fine.isoformat(),

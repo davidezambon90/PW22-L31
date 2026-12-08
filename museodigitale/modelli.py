@@ -131,6 +131,25 @@ class Prenotazione(db.Model):
     )
 
 
+class VoceListino(db.Model):
+    """Importo corrente, indipendente dalle righe storiche delle prenotazioni."""
+
+    __tablename__ = "voci_listino"
+    __table_args__ = (
+        CheckConstraint(
+            "typeof(prezzo_cent) = 'integer' AND "
+            "((codice = 'sconto_pacchetto' AND prezzo_cent <= 0) OR "
+            "(codice <> 'sconto_pacchetto' AND prezzo_cent >= 0))",
+            name="importo_listino_valido",
+        ),
+        CheckConstraint("codice <> 'gratuito' OR prezzo_cent = 0", name="gratuita_listino"),
+    )
+
+    codice: Mapped[str] = mapped_column(db.String(30), primary_key=True)
+    descrizione: Mapped[str] = mapped_column(db.String(160))
+    prezzo_cent: Mapped[int]
+
+
 class RigaTariffaria(db.Model):
     """Quantità e prezzo unitario applicati al momento della conferma."""
 

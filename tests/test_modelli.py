@@ -21,7 +21,7 @@ def test_inizializzazione_ripetibile(tmp_path):
     with app.app_context():
         assert set(inspect(db.engine).get_table_names()) == {
             "amministratori", "guide", "mostre_temporanee", "orari_museo", "prenotazioni",
-            "programmazioni", "richieste_informazioni", "righe_tariffarie", "sessioni", "visite"
+            "programmazioni", "richieste_informazioni", "righe_tariffarie", "sessioni", "visite", "voci_listino"
         }
         db.engine.dispose()
 

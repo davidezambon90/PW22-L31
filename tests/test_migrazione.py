@@ -186,9 +186,10 @@ def test_migrazione_biglietteria_preserva_righe_e_backup(app, admin_client, crea
         db.session.commit()
         percorso = app.config["DATABASE_PATH"]
 
-    # La sola differenza con lo schema cdca7e5 è l’assenza della tabella figlia.
+    # Lo schema cdca7e5 precede sia le righe storiche sia il listino modificabile.
     with closing(sqlite3.connect(percorso)) as copia, copia:
         copia.execute("DROP TABLE righe_tariffarie")
+        copia.execute("DROP TABLE voci_listino")
         tabelle = ["amministratori", "orari_museo", "richieste_informazioni", "visite", "sessioni", "prenotazioni"]
         prima = {tabella: copia.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle}
 
