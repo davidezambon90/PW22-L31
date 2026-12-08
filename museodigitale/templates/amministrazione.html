@@ -21,15 +21,19 @@
       <dl id="dashboard" class="indicatori">
         <div class="scheda"><dt>Sessioni future</dt><dd id="visite_future">—</dd></div>
         <div class="scheda"><dt>Prenotazioni attive</dt><dd id="prenotazioni_attive">—</dd></div>
-        <div class="scheda"><dt>Posti prenotati</dt><dd id="posti_prenotati">—</dd></div>
+        <div class="scheda"><dt>Partecipanti previsti</dt><dd id="posti_prenotati">—</dd></div>
         <div class="scheda"><dt>Posti totali</dt><dd id="posti_totali">—</dd></div>
         <div class="scheda"><dt>Occupazione</dt><dd id="tasso_occupazione">—</dd></div>
+        <div class="scheda"><dt>Importo previsto</dt><dd id="totale_previsto_cent">—</dd></div>
+        <div class="scheda"><dt>Audioguide richieste</dt><dd id="audioguide_totali">—</dd></div>
       </dl>
     </section>
     <nav class="nav-gestione" aria-label="Sezioni amministrative">
       <button type="button" data-vista="sessioni" aria-pressed="true">Sessioni</button>
       <button type="button" data-vista="esperienze" aria-pressed="false">Tipi di visita</button>
       <button type="button" data-vista="programmazioni" aria-pressed="false">Programmazione</button>
+      <button type="button" data-vista="prenotazioni" aria-pressed="false">Prenotazioni</button>
+      <button type="button" data-vista="gestione" aria-pressed="false">Guide e mostre</button>
     </nav>
 
     <section id="vista-sessioni" aria-labelledby="titolo-sessioni">
@@ -42,6 +46,13 @@
               <select id="filtro-periodo" name="periodo"><option value="future">Future</option><option value="passate">Passate</option><option value="tutte">Tutte</option></select>
             </div>
             <div class="campo"><label for="filtro-data">Data</label><input id="filtro-data" name="data" type="date"></div>
+            <div class="campo"><label for="filtro-modalita">Modalità</label>
+              <select id="filtro-modalita" name="modalita"><option value="">Tutte</option><option value="autonoma">Autonoma</option><option value="guidata">Guidata</option><option value="mostra">Mostra</option></select>
+            </div>
+            <div class="campo"><label for="filtro-guida">Guida assegnata</label><select id="filtro-guida" name="guida_id"><option value="">Tutte</option></select></div>
+            <div class="campo"><label for="filtro-stato">Disponibilità</label>
+              <select id="filtro-stato" name="stato"><option value="">Tutti gli stati</option><option value="disponibile">Disponibile</option><option value="esaurita">Esaurita</option><option value="storica">Importata</option></select>
+            </div>
             <button type="submit" class="bordo">Filtra</button>
           </form>
           <p id="stato-sessioni" class="esito" role="status"></p>
@@ -58,6 +69,8 @@
             <div class="campo"><label for="sessione-visita">Tipo di visita</label><select id="sessione-visita" name="visita_id" required></select></div>
             <div class="campo"><label for="sessione-inizio">Data e ora (Roma)</label><input id="sessione-inizio" name="inizio_locale" type="datetime-local" required></div>
             <div class="campo"><label for="sessione-capienza">Capienza della sessione</label><input id="sessione-capienza" name="capienza" type="number" min="1" placeholder="Predefinita del tipo di visita"></div>
+            <div class="campo"><label for="sessione-durata">Durata (minuti)</label><input id="sessione-durata" name="durata_minuti" type="number" min="1" max="480"></div>
+            <div class="campo" id="campo-guida-sessione" hidden><label for="sessione-guida">Guida della sessione</label><select id="sessione-guida" name="guida_id"></select></div>
             <div class="azioni"><button type="submit">Crea sessione</button><button type="button" id="ripristina-sessione" class="bordo" hidden>Annulla modifica</button></div>
           </form>
           <p id="esito-sessione" class="esito" role="status" hidden></p>
@@ -68,7 +81,7 @@
         <p id="stato-prenotazioni" class="esito" role="status" hidden></p>
         <div id="tabella-prenotazioni" hidden>
           <table>
-            <thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Posti</th><th scope="col">Stato</th><th scope="col">Ricevuta il</th></tr></thead>
+            <thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Posti</th><th scope="col">Formula</th><th scope="col">Audioguide</th><th scope="col">Importo previsto</th><th scope="col">Stato</th></tr></thead>
             <tbody id="prenotazioni"></tbody>
           </table>
         </div>
@@ -90,12 +103,15 @@
         <div class="scheda">
           <h2 id="titolo-editor-esperienza">Nuovo tipo di visita</h2>
           <form id="form-esperienza" method="post">
+            <div class="campo"><label for="modalita-esperienza">Modalità</label>
+              <select id="modalita-esperienza" name="modalita"><option value="guidata">Guidata</option><option value="autonoma">Autonoma</option></select>
+            </div>
             <div class="campo"><label for="titolo">Titolo</label><input id="titolo" name="titolo" maxlength="120" required></div>
             <div class="campo"><label for="descrizione">Descrizione</label><textarea id="descrizione" name="descrizione" rows="4" maxlength="2000" required></textarea></div>
             <div class="campo"><label for="categoria">Categoria</label><input id="categoria" name="categoria" maxlength="60" required></div>
             <div class="campi-affiancati">
               <div class="campo"><label for="durata">Durata (minuti)</label><input id="durata" name="durata_minuti" type="number" min="1" value="60" required></div>
-              <div class="campo"><label for="capienza">Capienza predefinita</label><input id="capienza" name="capienza_predefinita" type="number" min="1" value="25" required></div>
+              <div class="campo"><label for="capienza">Capienza predefinita</label><input id="capienza" name="capienza_predefinita" type="number" min="1" value="15" required></div>
             </div>
             <div class="azioni"><button type="submit">Crea tipo di visita</button><button type="button" id="ripristina-esperienza" class="bordo" hidden>Annulla modifica</button></div>
           </form>
@@ -139,9 +155,68 @@
             <div class="campo" id="campo-mese" hidden><label for="giorno-mese">Giorno del mese</label><input id="giorno-mese" name="giorno_mese" type="number" min="1" max="31"></div>
             <div class="campo"><label for="fasce-orarie">Fasce orarie (Roma)</label><input id="fasce-orarie" name="fasce_orarie" placeholder="10:00, 14:30, 16:00" aria-describedby="aiuto-fasce" required><small id="aiuto-fasce">Separa le fasce con una virgola.</small></div>
             <div class="campo"><label for="regola-capienza">Capienza per sessione</label><input id="regola-capienza" name="capienza" type="number" min="1" placeholder="Predefinita del tipo di visita"></div>
+            <div class="campo"><label for="regola-durata">Durata delle sessioni (minuti)</label><input id="regola-durata" name="durata_minuti" type="number" min="1" max="480"></div>
+            <div class="campo" id="campo-guida-regola" hidden><label for="regola-guida">Guida della programmazione</label><select id="regola-guida" name="guida_id"></select></div>
             <div class="azioni"><button type="submit">Programma e genera</button><button type="button" id="ripristina-regola" class="bordo" hidden>Annulla modifica</button></div>
           </form>
           <p id="esito-regola" class="esito" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+    <section id="vista-prenotazioni" aria-labelledby="titolo-elenco-prenotazioni" hidden>
+      <div class="scheda pannello-admin">
+        <h2 id="titolo-elenco-prenotazioni">Prenotazioni</h2>
+        <form id="filtri-prenotazioni" class="filtri-gestione">
+          <div class="campo"><label for="prenotazioni-da">Dal giorno</label><input id="prenotazioni-da" name="da" type="date"></div>
+          <div class="campo"><label for="prenotazioni-a">Al giorno</label><input id="prenotazioni-a" name="a" type="date"></div>
+          <div class="campo"><label for="prenotazioni-formula">Formula</label><select id="prenotazioni-formula" name="formula"><option value="">Tutte</option></select></div>
+          <div class="campo"><label for="prenotazioni-sessione">ID sessione</label><input id="prenotazioni-sessione" name="sessione_id" type="number" min="1"></div>
+          <div class="campo"><label for="prenotazioni-stato">Stato</label><select id="prenotazioni-stato" name="stato"><option value="">Tutti</option><option value="attiva">Attiva</option><option value="annullata">Annullata</option></select></div>
+          <button type="submit" class="bordo">Filtra prenotazioni</button>
+        </form>
+        <p id="stato-elenco-prenotazioni" class="esito" role="status"></p>
+        <ul id="lista-prenotazioni" class="lista-gestione"></ul>
+        <div class="paginazione" id="pagine-prenotazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
+      </div>
+      <div class="scheda pannello-admin storico">
+        <h2>Audioguide per giorno</h2>
+        <form id="form-audio-giorno" class="filtri-giorno">
+          <div class="campo"><label for="data-audio">Giorno di ritiro</label><input id="data-audio" name="data" type="date" required></div>
+          <button type="submit" class="bordo">Conta audioguide</button>
+        </form>
+        <p id="totale-audio-giorno" class="esito" role="status"></p>
+        <ul id="lista-audio-giorno" class="lista-gestione"></ul>
+      </div>
+    </section>
+
+    <section id="vista-gestione" aria-label="Guide e sala temporanea" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2>Guide</h2>
+          <p id="stato-guide" class="esito" role="status"></p>
+          <ul id="lista-guide" class="lista-gestione"></ul>
+          <form id="form-guida" method="post">
+            <div class="campo"><label for="guida-nome">Nome e cognome</label><input id="guida-nome" name="nome" maxlength="120" required></div>
+            <div class="campo"><label for="guida-stato">Stato della guida</label><select id="guida-stato" name="attiva"><option value="true">Attiva</option><option value="false">Inattiva</option></select></div>
+            <div class="azioni"><button type="submit">Crea guida</button><button type="button" id="ripristina-guida" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-guida" class="esito" role="status"></p>
+        </div>
+        <div class="scheda">
+          <h2>Mostre temporanee</h2>
+          <p id="stato-mostre" class="esito" role="status"></p>
+          <ul id="lista-mostre" class="lista-gestione"></ul>
+          <form id="form-mostra" method="post">
+            <div class="campo"><label for="mostra-titolo">Titolo mostra</label><input id="mostra-titolo" name="titolo" maxlength="120" required></div>
+            <div class="campo"><label for="mostra-descrizione">Descrizione mostra</label><textarea id="mostra-descrizione" name="descrizione" maxlength="2000" rows="3" required></textarea></div>
+            <div class="campi-affiancati">
+              <div class="campo"><label for="mostra-inizio">Apertura</label><input id="mostra-inizio" name="data_inizio" type="date" required></div>
+              <div class="campo"><label for="mostra-fine">Chiusura</label><input id="mostra-fine" name="data_fine" type="date" required></div>
+            </div>
+            <div class="campo"><label for="mostra-capienza">Capienza per fascia</label><input id="mostra-capienza" name="capienza_predefinita" type="number" min="1" value="20" required></div>
+            <div class="azioni"><button type="submit">Crea mostra</button><button type="button" id="ripristina-mostra" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-mostra" class="esito" role="status"></p>
         </div>
       </div>
     </section>

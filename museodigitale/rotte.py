@@ -257,9 +257,7 @@ def listino_pubblico():
 @api.get("/sessioni")
 def sessioni_del_giorno():
     giorno = pianificazione.leggi_data(request.args.get("data")).isoformat()
-    return jsonify(pianificazione.elenco_sessioni(
-        pagina=_pagina_richiesta(), data=giorno, modalita=request.args.get("modalita", ""), pubbliche=True,
-    ))
+    return jsonify(pianificazione.catalogo_del_giorno(giorno, _pagina_richiesta(), request.args.get("modalita", "")))
 
 
 @api.get("/sessioni/<int:sessione_id>/abbinamenti")

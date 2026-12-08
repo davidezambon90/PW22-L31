@@ -1,0 +1,161 @@
+import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
+
+const el = (id) => document.getElementById(id);
+const API = "/api/admin";
+
+/** Riusa la sessione amministrativa per le anagrafiche e il registro delle prenotazioni. */
+export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiornaVisite }) {
+  const configurazioni = [
+    { nome: "guida", rotta: "guide", titolo: "nome", aggiorna: aggiornaGuide },
+    { nome: "mostra", rotta: "mostre", titolo: "titolo", aggiorna: aggiornaVisite },
+  ];
+  const caricatori = configurazioni.map(({ nome, rotta, titolo, aggiorna }) => {
+    const form = el("form-" + nome);
+    const esito = el("esito-" + nome);
+    const invia = form.querySelector('button[type="submit"]');
+    const ripristina = el("ripristina-" + nome);
+    let id = null;
+
+    function imposta(record) {
+      id = record?.id ?? null;
+      form.reset();
+      if (record) {
+        for (const campo of form.elements) {
+          if (campo.name && record[campo.name] !== undefined) campo.value = String(record[campo.name]);
+        }
+        form.elements[titolo].focus();
+      }
+      invia.textContent = record ? "Salva " + nome : "Crea " + nome;
+      ripristina.hidden = !record;
+      mostraEsito(esito, "");
+    }
+
+    async function carica() {
+      const stato = el("stato-" + rotta);
+      try {
+        const dati = await richiesta(API + "/" + rotta);
+        const lista = el("lista-" + rotta);
+        lista.replaceChildren();
+        for (const record of dati) {
+          const voce = document.createElement("li");
+          const testo = document.createElement("div");
+          const intestazione = document.createElement("h3");
+          intestazione.textContent = record[titolo];
+          const dettagli = document.createElement("p");
+          dettagli.textContent = nome === "guida" ? (record.attiva ? "Attiva" : "Inattiva")
+            : record.data_inizio + " → " + record.data_fine + " · " + record.capienza_predefinita + " posti";
+          testo.append(intestazione, dettagli);
+          const modifica = document.createElement("button");
+          modifica.type = "button";
+          modifica.className = "bordo";
+          modifica.textContent = "Modifica";
+          modifica.addEventListener("click", () => imposta(record));
+          voce.append(testo, modifica);
+          lista.append(voce);
+        }
+        mostraEsito(stato, dati.length ? "" : "Nessun elemento registrato.");
+      } catch (errore) {
+        gestisciErrore(errore, stato);
+      }
+    }
+
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+      if (invia.disabled) return;
+      invia.disabled = true;
+      const dati = Object.fromEntries(new FormData(form));
+      if (nome === "guida") dati.attiva = dati.attiva === "true";
+      else dati.capienza_predefinita = Number(dati.capienza_predefinita);
+      try {
+        await scrivi("/" + rotta + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
+        imposta();
+        mostraEsito(esito, nome === "guida" ? "Guida salvata." : "Mostra salvata.");
+        await Promise.all([carica(), aggiorna()]);
+      } catch (errore) {
+        gestisciErrore(errore, esito);
+      } finally {
+        invia.disabled = false;
+      }
+    });
+    ripristina.addEventListener("click", () => imposta());
+    return carica;
+  });
+
+  collegaAudioguide(gestisciErrore);
+  const caricaPrenotazioni = collegaRegistro(gestisciErrore);
+  return { gestioni: () => Promise.all(caricatori.map((carica) => carica())), caricaPrenotazioni };
+}
+
+function collegaRegistro(gestisciErrore) {
+  const filtri = el("filtri-prenotazioni");
+  const esito = el("stato-elenco-prenotazioni");
+  const pagine = el("pagine-prenotazioni");
+  let pagina = 1;
+  let progressivo = 0;
+  richiesta("/api/listino").then(({ formule }) => {
+    for (const formula of formule) filtri.elements.formula.add(new Option(formula.etichetta, formula.id));
+    filtri.elements.formula.add(new Option("Storica", "storica"));
+  }).catch((errore) => gestisciErrore(errore, esito));
+
+  async function carica(numero = 1) {
+    const versione = ++progressivo;
+    const parametri = new URLSearchParams(new FormData(filtri));
+    parametri.set("pagina", numero);
+    try {
+      const risposta = await richiesta(API + "/prenotazioni?" + parametri);
+      if (versione !== progressivo) return;
+      pagina = numero;
+      el("lista-prenotazioni").replaceChildren(...risposta.elementi.map(vocePrenotazione));
+      pagine.hidden = pagina === 1 && !risposta.ha_altre;
+      pagine.querySelector(".numero-pagina").textContent = "Pagina " + pagina;
+      pagine.querySelector(".indietro").disabled = pagina <= 1;
+      pagine.querySelector(".avanti").disabled = !risposta.ha_altre;
+      mostraEsito(esito, risposta.elementi.length ? "" : "Nessuna prenotazione per i filtri selezionati.");
+    } catch (errore) {
+      if (versione === progressivo) gestisciErrore(errore, esito);
+    }
+  }
+
+  filtri.addEventListener("submit", (evento) => { evento.preventDefault(); carica(); });
+  pagine.querySelector(".indietro").addEventListener("click", () => carica(pagina - 1));
+  pagine.querySelector(".avanti").addEventListener("click", () => carica(pagina + 1));
+  return carica;
+}
+
+function vocePrenotazione(record) {
+  const li = document.createElement("li");
+  const testo = document.createElement("div");
+  const titolo = document.createElement("h3");
+  titolo.textContent = record.nome + " · " + record.etichetta_formula;
+  testo.append(titolo);
+  for (const riga of [
+    record.email + " · " + record.posti + " partecipanti · " + record.audioguide + " audioguide",
+    ...record.accessi.map((accesso) => accesso.titolo + " · " + formatoData.format(new Date(accesso.inizio_utc)) + " · #" + accesso.id),
+    "Importo previsto " + euro(record.totale_cent) + " · " + record.stato,
+  ]) {
+    const dettaglio = document.createElement("p");
+    dettaglio.textContent = riga;
+    testo.append(dettaglio);
+  }
+  li.append(testo);
+  return li;
+}
+
+function collegaAudioguide(gestisciErrore) {
+  const form = el("form-audio-giorno");
+  const esito = el("totale-audio-giorno");
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    try {
+      const dati = await richiesta(API + "/audioguide?" + new URLSearchParams(new FormData(form)));
+      el("lista-audio-giorno").replaceChildren(...dati.sessioni.map((sessione) => {
+        const voce = document.createElement("li");
+        voce.textContent = formatoData.format(new Date(sessione.inizio_utc)) + " · " + sessione.titolo + " · " + sessione.audioguide;
+        return voce;
+      }));
+      mostraEsito(esito, "Audioguide richieste per la giornata: " + dati.totale);
+    } catch (errore) {
+      gestisciErrore(errore, esito);
+    }
+  });
+}

@@ -1,221 +1,375 @@
-import { mostraEsito, richiesta } from "./api.js";
+import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 
-const elemento = (id) => document.getElementById(id);
-const filtri = elemento("filtri-catalogo");
-const elenco = elemento("elenco-visite");
-const altreVisite = elemento("altre-visite");
-const altreSessioni = elemento("altre-sessioni");
-const selettoreGiorno = elemento("giorno-visita");
-const formPrenota = elemento("form-prenota");
-const formAnnulla = elemento("form-annulla");
-const campoPosti = formPrenota.elements.posti;
-const codiceConfermato = elemento("codice-confermato");
+const el = (id) => document.getElementById(id);
+const filtri = el("filtri-catalogo");
+const formGiorno = el("ricerca-giorno");
+const form = el("form-prenota");
+const giorno = el("giorno-visita");
+const formula = el("formula");
+const mostra = el("fascia-mostra");
+const posti = form.elements.posti;
+const audioguide = form.elements.audioguide;
 const dataItaliana = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", year: "numeric",
 });
 const oraItaliana = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
 });
+const etichette = { autonoma: "Visita autonoma", guidata: "Visita guidata", mostra: "Mostra temporanea" };
 
+let listino = [];
+let ricerca = new URLSearchParams();
+let percorso = "esperienze";
 let paginaCatalogo = 1;
-let paginaSessioni = 1;
-let ricercaAttiva = new URLSearchParams();
-let visitaScelta = null;
-let sessioneScelta = null;
-let richiestaCatalogo = 0;
-let richiestaSessioni = 0;
+let paginaGiorno = 1;
+let paginaFasce = 1;
+let visitaScelta;
+let sessioneScelta;
+let quote;
+let versioneCatalogo = 0;
+let versioneFasce = 0;
+let versioneMostra = 0;
+let versioneQuote = 0;
 
-function dataLeggibile(giorno) {
-  return dataItaliana.format(new Date(giorno + "T12:00:00Z"));
+function dataLeggibile(valore) {
+  return dataItaliana.format(new Date(valore + "T12:00:00Z"));
+}
+
+function ora(sessione) {
+  return oraItaliana.format(new Date(sessione.inizio_utc));
+}
+
+function disponibilita(sessione) {
+  if (!sessione.disponibilita) return "Esaurita";
+  return sessione.disponibilita + (sessione.disponibilita === 1 ? " posto disponibile" : " posti disponibili");
 }
 
 function messaggio(errore) {
   return errore.stato ? errore.message : "Impossibile completare la richiesta. Riprova.";
 }
 
-function aggiungiVisita(visita) {
-  const frammento = elemento("modello-visita").content.cloneNode(true);
-  frammento.querySelector("h3").textContent = visita.titolo;
-  frammento.querySelector(".descrizione").textContent = visita.descrizione;
-  frammento.querySelector(".categoria-visita").textContent = visita.categoria;
-  frammento.querySelector(".durata-visita").textContent = visita.durata_minuti + " min";
-  const pulsante = frammento.querySelector(".scegli");
-  pulsante.setAttribute("aria-label", "Vedi date per " + visita.titolo);
-  pulsante.addEventListener("click", () => scegliVisita(visita));
-  elenco.append(frammento);
+function listinoModalita(modalita) {
+  return listino.filter((voce) => voce.modalita === modalita);
 }
 
-/** Una risposta superata da nuovi filtri non deve sostituire i risultati correnti. */
-async function caricaVisite(pagina = 1) {
-  const richiestaCorrente = ++richiestaCatalogo;
-  altreVisite.disabled = true;
+/** Presenta tariffe e disponibilità prodotte dal server, anche nel percorso per giorno. */
+function aggiungiScheda(elemento, perGiorno) {
+  const frammento = el("modello-visita").content.cloneNode(true);
+  frammento.querySelector("h3").textContent = elemento.titolo;
+  frammento.querySelector(".descrizione").textContent = perGiorno
+    ? ora(elemento) + " · " + disponibilita(elemento) : elemento.descrizione;
+  frammento.querySelector(".categoria-visita").textContent = perGiorno ? etichette[elemento.modalita]
+    : etichette[elemento.modalita] + " · " + elemento.categoria;
+  frammento.querySelector(".durata-visita").textContent = perGiorno
+    ? listinoModalita(elemento.modalita).filter((voce) => elemento.formule_applicabili.includes(voce.id))
+      .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent)).join(" · ")
+    : elemento.durata_minuti + " min";
+  const pulsante = frammento.querySelector(".scegli");
+  if (perGiorno) {
+    pulsante.textContent = "Prenota";
+    pulsante.disabled = !elemento.disponibilita;
+  }
+  pulsante.setAttribute("aria-label", (perGiorno ? "Prenota " : "Scopri gli orari per ") + elemento.titolo);
+  pulsante.addEventListener("click", () => scegliVisita(elemento, perGiorno ? elemento : null));
+  el(perGiorno ? "elenco-giorno" : "elenco-visite").append(frammento);
+}
+
+async function caricaCatalogo(pagina = 1) {
+  const versione = ++versioneCatalogo;
+  const perGiorno = percorso === "giorno";
+  const elenco = el(perGiorno ? "elenco-giorno" : "elenco-visite");
+  const altre = el(perGiorno ? "altre-del-giorno" : "altre-visite");
+  altre.disabled = true;
   if (pagina === 1) {
     elenco.replaceChildren();
-    altreVisite.hidden = true;
-    mostraEsito(elemento("stato-visite"), "Caricamento delle visite…");
+    altre.hidden = true;
+    mostraEsito(el("stato-visite"), "Caricamento…");
   }
   try {
-    const parametri = new URLSearchParams(ricercaAttiva);
+    const parametri = perGiorno ? new URLSearchParams(new FormData(formGiorno)) : new URLSearchParams(ricerca);
     parametri.set("pagina", pagina);
-    const risultato = await richiesta("/api/esperienze?" + parametri);
-    if (richiestaCorrente !== richiestaCatalogo) return;
-    paginaCatalogo = risultato.pagina;
-    risultato.elementi.forEach(aggiungiVisita);
-    altreVisite.hidden = !risultato.ha_altre;
-    const categoria = filtri.elements.categoria;
-    const selezionata = categoria.value;
-    categoria.replaceChildren(new Option("Tutte le categorie", ""));
-    for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
-    categoria.value = selezionata;
-    const usaFiltri = [...ricercaAttiva.values()].some(Boolean);
-    const statoVuoto = usaFiltri ? "Nessuna visita corrisponde alla ricerca." : "Il catalogo delle visite è ancora vuoto.";
-    mostraEsito(elemento("stato-visite"), elenco.childElementCount ? "" : statoVuoto);
-  } catch (errore) {
-    if (richiestaCorrente === richiestaCatalogo) mostraEsito(elemento("stato-visite"), messaggio(errore), true);
-  } finally {
-    if (richiestaCorrente === richiestaCatalogo) altreVisite.disabled = false;
-  }
-}
-
-async function scegliVisita(visita) {
-  visitaScelta = visita;
-  sessioneScelta = null;
-  const richiestaCorrente = ++richiestaSessioni;
-  const pannello = elemento("prenotazione");
-  const titolo = elemento("titolo-prenota");
-  titolo.textContent = visita.titolo;
-  pannello.hidden = false;
-  titolo.focus({ preventScroll: true });
-  pannello.scrollIntoView({ block: "start" });
-  selettoreGiorno.replaceChildren(new Option("Caricamento dei giorni…", ""));
-  selettoreGiorno.disabled = true;
-  elemento("scelta-sessione").hidden = true;
-  altreSessioni.hidden = true;
-  formPrenota.hidden = true;
-  mostraEsito(elemento("stato-sessioni"), "");
-  mostraEsito(elemento("stato-prenota"), "");
-
-  try {
-    const giorni = await richiesta("/api/esperienze/" + visita.id + "/date");
-    if (richiestaCorrente !== richiestaSessioni) return;
-    selettoreGiorno.replaceChildren(new Option(giorni.length ? "Seleziona un giorno" : "Nessun giorno disponibile", ""));
-    for (const giorno of giorni) selettoreGiorno.add(new Option(dataLeggibile(giorno), giorno));
-    selettoreGiorno.disabled = !giorni.length;
-    const giornoFiltrato = ricercaAttiva.get("data");
-    if (giorni.includes(giornoFiltrato)) selettoreGiorno.value = giornoFiltrato;
-    if (selettoreGiorno.value) await caricaSessioni();
-    else if (!giorni.length) mostraEsito(elemento("stato-sessioni"), "Le prossime date non sono ancora in programma.");
-  } catch (errore) {
-    if (richiestaCorrente === richiestaSessioni) {
-      selettoreGiorno.replaceChildren(new Option("Giorni non disponibili", ""));
-      mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
+    const [risultato, mostre] = await Promise.all([
+      richiesta((perGiorno ? "/api/sessioni?" : "/api/esperienze?") + parametri),
+      perGiorno && pagina === 1 ? richiesta("/api/mostre?data=" + parametri.get("data")) : null,
+    ]);
+    if (versione !== versioneCatalogo) return;
+    if (mostre) mostraEsito(el("mostre-del-giorno"), mostre.length ? "Mostra aperta: " + mostre[0].titolo : "");
+    if (perGiorno) paginaGiorno = pagina;
+    else {
+      paginaCatalogo = pagina;
+      const categoria = filtri.elements.categoria;
+      const selezionata = categoria.value;
+      categoria.replaceChildren(new Option("Tutte le categorie", ""));
+      for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
+      categoria.value = selezionata;
     }
+    risultato.elementi.forEach((elemento) => aggiungiScheda(elemento, perGiorno));
+    altre.hidden = !risultato.ha_altre;
+    const testo = perGiorno ? "Nessun orario per il giorno selezionato." : "Nessuna esperienza corrisponde alla ricerca.";
+    mostraEsito(el("stato-visite"), elenco.childElementCount ? "" : testo);
+  } catch (errore) {
+    if (versione === versioneCatalogo) mostraEsito(el("stato-visite"), messaggio(errore), true);
+  } finally {
+    if (versione === versioneCatalogo) altre.disabled = false;
   }
 }
 
-function aggiungiFascia(sessione) {
+function cambiaPercorso(nuovo) {
+  percorso = nuovo;
+  ++versioneCatalogo;
+  const perGiorno = nuovo === "giorno";
+  el("percorso-esperienze").setAttribute("aria-pressed", !perGiorno);
+  el("percorso-giorno").setAttribute("aria-pressed", perGiorno);
+  formGiorno.hidden = !perGiorno;
+  filtri.hidden = perGiorno;
+  el("elenco-giorno").hidden = !perGiorno;
+  el("elenco-visite").hidden = perGiorno;
+  mostraEsito(el("mostre-del-giorno"), "");
+  el("altre-visite").hidden = true;
+  el("altre-del-giorno").hidden = true;
+  if (!perGiorno || formGiorno.elements.data.value) caricaCatalogo();
+  else mostraEsito(el("stato-visite"), "Seleziona un giorno per vedere gli ingressi, le visite guidate e le mostre.");
+}
+
+async function scegliVisita(elemento, accesso = null) {
+  const id = accesso ? accesso.visita_id : elemento.id;
+  const giornoPrima = giorno.value;
+  visitaScelta = { id, modalita: elemento.modalita };
+  sessioneScelta = null;
+  const versione = ++versioneFasce;
+  el("prenotazione").hidden = false;
+  el("titolo-prenota").textContent = elemento.titolo;
+  el("titolo-prenota").focus({ preventScroll: true });
+  el("prenotazione").scrollIntoView({ block: "start" });
+  formula.replaceChildren(...listinoModalita(elemento.modalita).map((voce) =>
+    new Option(voce.etichetta + " · " + euro(voce.prezzo_persona_cent) + " a persona", voce.id)));
+  giorno.replaceChildren(new Option("Caricamento dei giorni…", ""));
+  giorno.disabled = true;
+  el("scelta-sessione").hidden = true;
+  el("altre-sessioni").hidden = true;
+  el("campo-mostra").hidden = true;
+  form.hidden = true;
+  invalidaQuote();
+  mostraEsito(el("stato-sessioni"), "");
+  mostraEsito(el("stato-prenota"), "");
+  try {
+    const giorni = await richiesta("/api/esperienze/" + id + "/date");
+    if (versione !== versioneFasce) return;
+    giorno.replaceChildren(new Option(giorni.length ? "Seleziona un giorno" : "Nessun giorno disponibile", ""));
+    for (const data of giorni) giorno.add(new Option(dataLeggibile(data), data));
+    giorno.disabled = !giorni.length;
+    const suggerito = accesso?.data_locale || ricerca.get("data") || giornoPrima;
+    if (giorni.includes(suggerito)) {
+      giorno.value = suggerito;
+      await caricaFasce(1, accesso?.id);
+    } else if (!giorni.length) mostraEsito(el("stato-sessioni"), "Le prossime date non sono ancora in programma.");
+  } catch (errore) {
+    if (versione === versioneFasce) mostraEsito(el("stato-sessioni"), messaggio(errore), true);
+  }
+}
+
+function aggiungiFascia(sessione, prescelta) {
   const label = document.createElement("label");
   label.className = "fascia";
   const radio = document.createElement("input");
   radio.type = "radio";
   radio.name = "fascia";
+  radio.value = sessione.id;
   radio.disabled = !sessione.disponibilita;
-  const ora = oraItaliana.format(new Date(sessione.inizio_utc));
   const orario = document.createElement("strong");
-  orario.textContent = ora;
-  const posti = document.createElement("span");
-  posti.textContent = sessione.disponibilita
-    ? sessione.disponibilita + (sessione.disponibilita === 1 ? " posto disponibile" : " posti disponibili")
-    : "Esaurita";
-  radio.addEventListener("change", () => {
-    sessioneScelta = sessione;
-    campoPosti.max = sessione.disponibilita;
-    if (Number(campoPosti.value) > sessione.disponibilita) campoPosti.value = sessione.disponibilita;
-    elemento("riepilogo").textContent = dataLeggibile(sessione.data_locale) + " · " + ora;
-    formPrenota.hidden = false;
-    mostraEsito(elemento("stato-prenota"), "");
-  });
-  label.append(radio, orario, posti);
-  elemento("fasce").append(label);
+  orario.textContent = ora(sessione);
+  const residui = document.createElement("span");
+  residui.textContent = disponibilita(sessione);
+  radio.addEventListener("change", () => selezionaSessione(sessione));
+  label.append(radio, orario, residui);
+  el("fasce").append(label);
+  if (prescelta === sessione.id && !radio.disabled) radio.checked = true;
+  return radio.checked;
 }
 
-/** Le fasce appartengono sempre al giorno selezionato e alla visita corrente. */
-async function caricaSessioni(pagina = 1) {
-  const richiestaCorrente = ++richiestaSessioni;
+async function caricaFasce(pagina = 1, prescelta) {
+  const versione = ++versioneFasce;
   if (pagina === 1) {
-    elemento("fasce").replaceChildren();
-    elemento("scelta-sessione").hidden = true;
-    altreSessioni.hidden = true;
     sessioneScelta = null;
-    formPrenota.hidden = true;
+    el("fasce").replaceChildren();
+    el("scelta-sessione").hidden = true;
+    el("altre-sessioni").hidden = true;
+    el("campo-mostra").hidden = true;
+    form.hidden = true;
+    invalidaQuote();
   }
-  if (!selettoreGiorno.value) {
-    mostraEsito(elemento("stato-sessioni"), "");
+  if (!giorno.value) {
+    mostraEsito(el("stato-sessioni"), "");
     return;
   }
-  altreSessioni.disabled = true;
-  mostraEsito(elemento("stato-sessioni"), "Caricamento delle fasce orarie…");
+  mostraEsito(el("stato-sessioni"), "Caricamento delle fasce orarie…");
   try {
-    const parametri = new URLSearchParams({ data: selettoreGiorno.value, pagina });
+    const parametri = new URLSearchParams({ data: giorno.value, pagina });
     const dati = await richiesta("/api/esperienze/" + visitaScelta.id + "/sessioni?" + parametri);
-    if (richiestaCorrente !== richiestaSessioni) return;
-    paginaSessioni = dati.pagina;
-    dati.elementi.forEach(aggiungiFascia);
-    const fasce = elemento("fasce");
-    elemento("scelta-sessione").hidden = !fasce.childElementCount;
-    altreSessioni.hidden = !dati.ha_altre;
+    if (versione !== versioneFasce) return;
+    paginaFasce = pagina;
+    let scelta;
+    for (const accesso of dati.elementi) if (aggiungiFascia(accesso, prescelta)) scelta = accesso;
+    el("scelta-sessione").hidden = !el("fasce").childElementCount;
+    el("altre-sessioni").hidden = !dati.ha_altre;
     let stato = "";
-    if (!fasce.childElementCount) stato = "Nessuna sessione per questo giorno.";
-    else if (!dati.ha_altre && !fasce.querySelector("input:enabled")) stato = "Tutte le sessioni di questo giorno sono esaurite.";
-    mostraEsito(elemento("stato-sessioni"), stato);
+    if (!el("fasce").childElementCount) stato = "Nessuna sessione per questo giorno.";
+    else if (!dati.ha_altre && !el("fasce").querySelector("input:enabled")) stato = "Tutte le fasce di questo giorno sono esaurite.";
+    mostraEsito(el("stato-sessioni"), stato);
+    if (scelta) selezionaSessione(scelta);
+    else if (prescelta && dati.ha_altre) await caricaFasce(pagina + 1, prescelta);
   } catch (errore) {
-    if (richiestaCorrente === richiestaSessioni) mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
-  } finally {
-    if (richiestaCorrente === richiestaSessioni) altreSessioni.disabled = false;
+    if (versione === versioneFasce) mostraEsito(el("stato-sessioni"), messaggio(errore), true);
   }
 }
 
-async function inviaPrenotazione(evento) {
+function selezionaSessione(sessione) {
+  sessioneScelta = sessione;
+  mostraEsito(el("stato-prenota"), "");
+  aggiornaFormula();
+}
+
+function aggiornaLimiti() {
+  const opzione = mostra.selectedOptions[0];
+  const limite = Math.min(10, sessioneScelta.disponibilita, Number(opzione?.dataset.posti || 10));
+  posti.max = limite;
+  if (Number(posti.value) > limite) posti.value = limite;
+  audioguide.max = posti.value || 0;
+  if (Number(audioguide.value) > Number(posti.value)) audioguide.value = posti.value;
+}
+
+function invalidaQuote() {
+  ++versioneQuote;
+  quote = null;
+  el("preventivo").hidden = true;
+  el("conferma-prenota").disabled = true;
+}
+
+async function aggiornaFormula() {
+  const versione = ++versioneMostra;
+  invalidaQuote();
+  if (!sessioneScelta) return;
+  const policy = listino.find((voce) => voce.id === formula.value);
+  const sceltaPrima = mostra.value;
+  mostra.replaceChildren(new Option("Seleziona una fascia", ""));
+  el("campo-mostra").hidden = !policy.combinata;
+  el("campo-audioguide").hidden = !policy.audioguide;
+  form.hidden = policy.combinata;
+  el("riepilogo").textContent = formatoData.format(new Date(sessioneScelta.inizio_utc));
+  aggiornaLimiti();
+  if (!policy.combinata) return;
+  el("nota-mostra").textContent = policy.modalita === "autonoma"
+    ? "Gli orari sono suggeriti per completare il percorso autonomo prima della mostra."
+    : "Le fasce tengono conto della durata della visita guidata e di 15 minuti per raggiungere la mostra.";
+  mostra.disabled = true;
+  try {
+    const fasce = await richiesta("/api/sessioni/" + sessioneScelta.id + "/abbinamenti");
+    if (versione !== versioneMostra || !sessioneScelta) return;
+    for (const fascia of fasce) {
+      const opzione = new Option(ora(fascia) + " · " + fascia.titolo + " · " + disponibilita(fascia), fascia.id);
+      opzione.disabled = !fascia.disponibilita;
+      opzione.dataset.posti = fascia.disponibilita;
+      mostra.add(opzione);
+    }
+    if (!fasce.some((fascia) => fascia.disponibilita)) {
+      mostra.options[0].textContent = "Nessuna fascia compatibile disponibile";
+    } else {
+      mostra.disabled = false;
+      if (fasce.some((fascia) => String(fascia.id) === sceltaPrima && fascia.disponibilita)) {
+        mostra.value = sceltaPrima;
+        selezionaMostra();
+      }
+    }
+  } catch (errore) {
+    if (versione === versioneMostra) mostraEsito(el("stato-prenota"), messaggio(errore), true);
+  }
+}
+
+function selezionaMostra() {
+  invalidaQuote();
+  form.hidden = !mostra.value;
+  aggiornaLimiti();
+}
+
+function datiPreventivo() {
+  const policy = listino.find((voce) => voce.id === formula.value);
+  const dati = {
+    sessione_id: sessioneScelta.id, formula: formula.value, posti: Number(posti.value),
+    audioguide: policy.audioguide ? Number(audioguide.value) : 0,
+  };
+  if (policy.combinata) dati.sessione_mostra_id = Number(mostra.value);
+  return dati;
+}
+
+function descriviRiepilogo(dati) {
+  const accessi = dati.accessi.map((accesso) => accesso.titolo + " · " + formatoData.format(new Date(accesso.inizio_utc)));
+  return [dati.etichetta_formula, ...accessi, dati.posti + " partecipanti · " + dati.audioguide + " audioguide"];
+}
+
+async function calcola() {
+  if (!sessioneScelta || !posti.reportValidity() || (!el("campo-audioguide").hidden && !audioguide.reportValidity())) return;
+  invalidaQuote();
+  const versione = versioneQuote;
+  mostraEsito(el("stato-prenota"), "");
+  try {
+    const dati = datiPreventivo();
+    const risposta = await richiesta("/api/preventivo", { metodo: "POST", dati });
+    if (versione !== versioneQuote) return;
+    quote = { ...dati, totale_cent: risposta.totale_cent };
+    el("servizi-preventivo").textContent = descriviRiepilogo(risposta).join(" · ");
+    el("totale-preventivo").textContent = "Totale da pagare in loco " + euro(risposta.totale_cent);
+    el("preventivo").hidden = false;
+    el("conferma-prenota").disabled = false;
+  } catch (errore) {
+    if (versione === versioneQuote) mostraEsito(el("stato-prenota"), messaggio(errore), true);
+  }
+}
+
+async function prenota(evento) {
   evento.preventDefault();
-  const invia = formPrenota.querySelector("button");
-  if (invia.disabled || !sessioneScelta) return;
-  invia.disabled = true;
-  const dati = Object.fromEntries(new FormData(formPrenota));
-  dati.sessione_id = sessioneScelta.id;
-  dati.posti = Number(dati.posti);
-  mostraEsito(elemento("stato-prenota"), "");
+  if (!quote || el("conferma-prenota").disabled) return;
+  el("conferma-prenota").disabled = true;
+  const dati = { ...quote, nome: form.elements.nome.value, email: form.elements.email.value };
   try {
     const risposta = await richiesta("/api/prenotazioni", { metodo: "POST", dati });
-    codiceConfermato.value = risposta.codice;
-    elemento("conferma").hidden = false;
-    mostraEsito(elemento("stato-prenota"), "Prenotazione confermata.");
-    formPrenota.reset();
-    await caricaSessioni();
+    el("codice-confermato").value = risposta.codice;
+    mostraEsito(el("esito-copia"), "");
+    const righe = [...descriviRiepilogo(risposta), "Totale da pagare in loco " + euro(risposta.totale_cent)];
+    el("dettaglio-conferma").replaceChildren(...righe.map((testo) => {
+      const riga = document.createElement("p");
+      riga.textContent = testo;
+      return riga;
+    }));
+    el("conferma").hidden = false;
+    mostraEsito(el("stato-prenota"), risposta.messaggio_pagamento);
+    form.reset();
+    await caricaFasce();
   } catch (errore) {
-    mostraEsito(elemento("stato-prenota"), messaggio(errore), true);
-    if (errore.stato === 409) await caricaSessioni();
-  } finally {
-    invia.disabled = false;
+    mostraEsito(el("stato-prenota"), messaggio(errore), true);
+    if (errore.stato === 409) await caricaFasce();
+    else el("conferma-prenota").disabled = false;
   }
 }
 
-async function inviaAnnullamento(evento) {
+async function annulla(evento) {
   evento.preventDefault();
-  const invia = formAnnulla.querySelector("button");
+  const annullamento = evento.currentTarget;
+  const invia = annullamento.querySelector("button");
   if (invia.disabled) return;
   invia.disabled = true;
-  const dati = Object.fromEntries(new FormData(formAnnulla));
+  const dati = Object.fromEntries(new FormData(annullamento));
   try {
     await richiesta("/api/prenotazioni/annullamento", { metodo: "POST", dati });
-    mostraEsito(elemento("stato-annulla"), "Prenotazione annullata.");
-    formAnnulla.reset();
-    if (dati.codice === codiceConfermato.value) {
-      elemento("conferma").hidden = true;
-      mostraEsito(elemento("stato-prenota"), "");
+    mostraEsito(el("stato-annulla"), "Prenotazione annullata.");
+    annullamento.reset();
+    if (dati.codice === el("codice-confermato").value) {
+      el("conferma").hidden = true;
+      mostraEsito(el("stato-prenota"), "");
     }
-    if (visitaScelta) await caricaSessioni();
+    if (visitaScelta) await caricaFasce();
+    if (percorso === "giorno" && formGiorno.elements.data.value) caricaCatalogo();
   } catch (errore) {
-    mostraEsito(elemento("stato-annulla"), messaggio(errore), true);
+    mostraEsito(el("stato-annulla"), messaggio(errore), true);
   } finally {
     invia.disabled = false;
   }
@@ -223,28 +377,46 @@ async function inviaAnnullamento(evento) {
 
 filtri.addEventListener("submit", (evento) => {
   evento.preventDefault();
-  ricercaAttiva = new URLSearchParams(new FormData(filtri));
-  caricaVisite();
+  ricerca = new URLSearchParams(new FormData(filtri));
+  caricaCatalogo();
 });
-elemento("azzera-filtri").addEventListener("click", () => {
+formGiorno.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  caricaCatalogo();
+});
+el("azzera-filtri").addEventListener("click", () => {
   filtri.reset();
-  ricercaAttiva = new URLSearchParams();
-  caricaVisite();
+  ricerca = new URLSearchParams();
+  caricaCatalogo();
 });
-altreVisite.addEventListener("click", () => caricaVisite(paginaCatalogo + 1));
-selettoreGiorno.addEventListener("change", () => caricaSessioni());
-altreSessioni.addEventListener("click", () => caricaSessioni(paginaSessioni + 1));
-formPrenota.addEventListener("submit", inviaPrenotazione);
-formAnnulla.addEventListener("submit", inviaAnnullamento);
-elemento("copia-codice").addEventListener("click", async () => {
+el("percorso-esperienze").addEventListener("click", () => cambiaPercorso("esperienze"));
+el("percorso-giorno").addEventListener("click", () => cambiaPercorso("giorno"));
+el("altre-visite").addEventListener("click", () => caricaCatalogo(paginaCatalogo + 1));
+el("altre-del-giorno").addEventListener("click", () => caricaCatalogo(paginaGiorno + 1));
+giorno.addEventListener("change", () => caricaFasce());
+formula.addEventListener("change", aggiornaFormula);
+mostra.addEventListener("change", selezionaMostra);
+posti.addEventListener("input", () => {
+  aggiornaLimiti();
+  invalidaQuote();
+});
+audioguide.addEventListener("input", invalidaQuote);
+el("altre-sessioni").addEventListener("click", () => caricaFasce(paginaFasce + 1));
+el("calcola-preventivo").addEventListener("click", calcola);
+form.addEventListener("submit", prenota);
+el("form-annulla").addEventListener("submit", annulla);
+el("copia-codice").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(codiceConfermato.value);
-    mostraEsito(elemento("stato-prenota"), "Codice copiato.");
+    await navigator.clipboard.writeText(el("codice-confermato").value);
+    mostraEsito(el("esito-copia"), "Codice copiato.");
   } catch {
-    codiceConfermato.focus();
-    codiceConfermato.select();
-    mostraEsito(elemento("stato-prenota"), "Codice selezionato. Usa il comando Copia del dispositivo.");
+    el("codice-confermato").select();
+    mostraEsito(el("esito-copia"), "Codice selezionato. Usa il comando Copia del dispositivo.");
   }
 });
 
-caricaVisite();
+richiesta("/api/listino").then((dati) => {
+  listino = dati.formule;
+  el("prezzo-audioguida").textContent = euro(dati.prezzo_audioguida_cent).replace(",00", "");
+  caricaCatalogo();
+}).catch((errore) => mostraEsito(el("stato-visite"), messaggio(errore), true));

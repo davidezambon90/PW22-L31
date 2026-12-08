@@ -413,12 +413,8 @@ def rigenera_programmazione(regola_id):
         return materializza(regola, orari_programmati(valori))
 
 
-def abbinamenti(sessione_id):
-    """Elenca gli ingressi alla mostra compatibili con la sessione del museo."""
-    primaria = _carica(Sessione, sessione_id, "Sessione")
-    if primaria.ereditata or primaria.inizio_utc <= servizi.ora_utc():
-        return []
-    inizio, fine = limiti_giorno(data_locale(primaria.inizio_utc).isoformat())
+def _mostre_del_giorno(data):
+    inizio, fine = limiti_giorno(data)
     query = (
         select(Sessione, servizi.posti_attivi_sessione())
         .join(Visita).options(joinedload(Sessione.visita))
@@ -426,8 +422,35 @@ def abbinamenti(sessione_id):
                Sessione.inizio_utc < fine, Sessione.ereditata.is_(False))
         .order_by(Sessione.inizio_utc, Sessione.id)
     )
-    return [_sessione(mostra, occupati) for mostra, occupati in db.session.execute(query)
-            if servizi.abbinabili(primaria, mostra)]
+    return list(db.session.execute(query))
+
+
+def abbinamenti(sessione_id):
+    """Elenca gli ingressi alla mostra compatibili con la sessione del museo."""
+    primaria = _carica(Sessione, sessione_id, "Sessione")
+    if primaria.ereditata or primaria.inizio_utc <= servizi.ora_utc():
+        return []
+    righe = _mostre_del_giorno(data_locale(primaria.inizio_utc).isoformat())
+    return [_sessione(mostra, occupati) for mostra, occupati in righe if servizi.abbinabili(primaria, mostra)]
+
+
+def catalogo_del_giorno(data, pagina, modalita):
+    """Espone le tariffe applicabili agli orari del giorno senza aprire una card."""
+    risultato = elenco_sessioni(pagina=pagina, data=data, modalita=modalita, pubbliche=True)
+    mostre_libere = [mostra for mostra, occupati in _mostre_del_giorno(data) if occupati < mostra.capienza]
+    identificativi = [riga["id"] for riga in risultato["elementi"]]
+    accessi = db.session.scalars(
+        select(Sessione).options(joinedload(Sessione.visita)).where(Sessione.id.in_(identificativi))
+    )
+    per_id = {sessione.id: sessione for sessione in accessi}
+    for dati in risultato["elementi"]:
+        accesso = per_id[dati["id"]]
+        abbinabile = dati["disponibilita"] > 0 and any(servizi.abbinabili(accesso, mostra) for mostra in mostre_libere)
+        dati["formule_applicabili"] = [
+            codice for codice, (_, tipo, combinata, _) in servizi.FORMULE.items()
+            if tipo == accesso.visita.modalita and (abbinabile or not combinata)
+        ]
+    return risultato
 
 
 def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None):

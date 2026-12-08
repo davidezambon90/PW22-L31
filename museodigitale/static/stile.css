@@ -244,3 +244,17 @@ td { font-size: .89rem; }
   :root { scroll-behavior: auto; }
   button, .pulsante { transition: none; }
 }
+
+/* Controlli aggiunti ai percorsi di visita, con i componenti esistenti. */
+.filtri-giorno { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: 1.15rem; }
+.griglia-prenotazione > div > .campo + .campo, #campo-mostra { margin-top: .75rem; }
+#dettaglio-conferma { margin-block: .4rem .8rem; }
+#dettaglio-conferma p { margin-block: .2rem; }
+#elenco-giorno .durata-visita { max-width: 25ch; }
+.pannello-admin { padding: clamp(1rem, 2vw, 1.55rem); }
+.pannello-admin h2 { font-size: clamp(1.45rem, 2.7vw, 2rem); margin-bottom: .75rem; }
+#vista-gestione form { margin-top: 1rem; }
+#totale_previsto_cent { font-size: clamp(1.25rem, 2.4vw, 2rem); }
+@media (min-width: 1081px) {
+  .indicatori { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}

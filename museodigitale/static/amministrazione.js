@@ -1,8 +1,9 @@
-import { formatoData, mostraEsito, richiesta } from "./api.js";
+import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
+import { collegaGestione } from "./gestione.js";
 
 const API = "/api/admin";
 const elemento = (id) => document.getElementById(id);
-const viste = ["sessioni", "esperienze", "programmazioni"];
+const viste = ["sessioni", "esperienze", "programmazioni", "prenotazioni", "gestione"];
 const formSessione = elemento("form-sessione");
 const formEsperienza = elemento("form-esperienza");
 const formRegola = elemento("form-regola");
@@ -19,6 +20,7 @@ const orarioRoma = new Intl.DateTimeFormat("it-IT", {
 
 let csrf;
 let sessioneConsultata = null;
+let opzioniVisite = new Map();
 
 function scrivi(percorso, metodo, dati) {
   return richiesta(API + percorso, { metodo, dati, csrf });
@@ -43,7 +45,9 @@ function attivaVista(tipo) {
     elemento("vista-" + vista).hidden = vista !== tipo;
     document.querySelector('[data-vista="' + vista + '"]').setAttribute("aria-pressed", vista === tipo);
   }
-  caricaLista(tipo);
+  if (tipo === "gestione") gestione.gestioni();
+  else if (tipo === "prenotazioni") gestione.caricaPrenotazioni();
+  else caricaLista(tipo);
 }
 
 function impostaStatoEditor(tipo, record, titolo, azione) {
@@ -58,7 +62,9 @@ function impostaEsperienza(record) {
   formEsperienza.reset();
   impostaStatoEditor("esperienza", record, record ? "Modifica tipo di visita" : "Nuovo tipo di visita",
     record ? "Salva tipo di visita" : "Crea tipo di visita");
+  formEsperienza.elements.modalita.disabled = Boolean(record);
   if (record) {
+    formEsperienza.elements.modalita.value = record.modalita;
     for (const campo of ["titolo", "descrizione", "categoria", "durata_minuti", "capienza_predefinita"]) {
       formEsperienza.elements[campo].value = record[campo];
     }
@@ -75,8 +81,11 @@ function impostaSessione(record) {
     formSessione.elements.visita_id.value = record.visita_id;
     formSessione.elements.inizio_locale.value = valoreOrario(record.inizio_utc);
     formSessione.elements.capienza.value = record.capienza;
+    formSessione.elements.durata_minuti.value = record.durata_minuti;
+    formSessione.elements.guida_id.value = record.guida_id ?? "";
     formSessione.elements.inizio_locale.focus();
   }
+  mostraCampoGuida(formSessione, "sessione");
 }
 
 function mostraCampiFrequenza() {
@@ -94,7 +103,7 @@ function impostaRegola(record) {
     record ? "Salva regola" : "Programma e genera");
   formRegola.elements.visita_id.disabled = Boolean(record);
   if (record) {
-    for (const campo of ["visita_id", "frequenza", "data_iniziale", "data_finale", "giorno_mese", "capienza"]) {
+    for (const campo of ["visita_id", "frequenza", "data_iniziale", "data_finale", "giorno_mese", "capienza", "durata_minuti", "guida_id"]) {
       formRegola.elements[campo].value = record[campo] ?? "";
     }
     formRegola.elements.fasce_orarie.value = record.fasce_orarie.join(", ");
@@ -104,6 +113,7 @@ function impostaRegola(record) {
     formRegola.elements.frequenza.focus();
   }
   mostraCampiFrequenza();
+  mostraCampoGuida(formRegola, "regola");
 }
 
 /** I selettori riportano i tipi di visita anche quando il catalogo è su più pagine. */
@@ -117,6 +127,7 @@ async function caricaOpzioniVisite() {
     haAltre = risultato.ha_altre;
     pagina += 1;
   }
+  opzioniVisite = new Map(visite.map((visita) => [String(visita.id), visita]));
   for (const [select, etichetta] of [
     [filtri.elements.visita_id, "Tutti i tipi di visita"],
     [formSessione.elements.visita_id, "Seleziona un tipo di visita"],
@@ -126,6 +137,40 @@ async function caricaOpzioniVisite() {
     select.replaceChildren(new Option(etichetta, ""));
     for (const visita of visite) select.add(new Option(visita.titolo, visita.id));
     if ([...select.options].some((opzione) => opzione.value === selezionata)) select.value = selezionata;
+  }
+  mostraCampoGuida(formSessione, "sessione");
+  mostraCampoGuida(formRegola, "regola");
+}
+
+function mostraCampoGuida(form, tipo) {
+  const visita = opzioniVisite.get(form.elements.visita_id.value);
+  const gui = visita?.modalita === "guidata";
+  elGuida(tipo).hidden = !gui;
+  form.elements.guida_id.required = gui;
+  form.elements.guida_id.disabled = !gui;
+  if (visita) {
+    form.elements.capienza.placeholder = String(visita.capienza_predefinita);
+    form.elements.durata_minuti.placeholder = String(visita.durata_minuti);
+  }
+}
+
+function elGuida(tipo) {
+  return elemento("campo-guida-" + tipo);
+}
+
+async function caricaGuide() {
+  const guide = await richiesta(API + "/guide");
+  for (const [select, soloAttive] of [
+    [filtri.elements.guida_id, false],
+    [formSessione.elements.guida_id, true],
+    [formRegola.elements.guida_id, true],
+  ]) {
+    const precedente = select.value;
+    select.replaceChildren(new Option(soloAttive ? "Seleziona una guida" : "Tutte", ""));
+    for (const guida of guide) {
+      if (!soloAttive || guida.attiva) select.add(new Option(guida.nome, guida.id));
+    }
+    if ([...select.options].some((opzione) => opzione.value === precedente)) select.value = precedente;
   }
 }
 
@@ -155,9 +200,11 @@ function pulsante(testo, azione) {
 function voceEsperienza(visita) {
   const { voce, azioni } = voceLista(visita.titolo,
     visita.categoria + " · " + visita.durata_minuti + " min · " + visita.capienza_predefinita + " posti predefiniti");
-  azioni.append(pulsante("Modifica", () => impostaEsperienza(visita)), pulsante("Programma", () => {
+  if (visita.modalita !== "mostra") azioni.append(pulsante("Modifica", () => impostaEsperienza(visita)));
+  azioni.append(pulsante("Programma", () => {
     impostaRegola();
     formRegola.elements.visita_id.value = visita.id;
+    mostraCampoGuida(formRegola, "regola");
     attivaVista("programmazioni");
     formRegola.elements.frequenza.focus();
   }));
@@ -167,7 +214,12 @@ function voceEsperienza(visita) {
 function voceSessione(sessione) {
   const occupati = sessione.capienza - sessione.disponibilita;
   const { voce, azioni } = voceLista(sessione.titolo,
-    formatoData.format(new Date(sessione.inizio_utc)) + " · " + occupati + " / " + sessione.capienza + " posti prenotati");
+    formatoData.format(new Date(sessione.inizio_utc)) + " · #" + sessione.id + " · "
+    + sessione.modalita + " · " + sessione.durata_minuti + " min · "
+    + occupati + " / " + sessione.capienza + " posti"
+    + (sessione.guida ? " · " + sessione.guida : "")
+    + (sessione.ereditata ? " · Importata" : "")
+    + (sessione.audioguide ? " · " + sessione.audioguide + " audioguide" : ""));
   if (sessione.modificabile) azioni.append(pulsante("Modifica", () => impostaSessione(sessione)));
   azioni.append(pulsante("Prenotazioni", () => caricaPrenotazioni(sessione)));
   return voce;
@@ -209,7 +261,7 @@ async function caricaLista(tipo, pagina = 1) {
   mostraEsito(esito, "Caricamento…");
   try {
     const parametri = tipo === "sessioni" ? new URLSearchParams(new FormData(filtri)) : new URLSearchParams();
-    if (!parametri.get("visita_id")) parametri.delete("visita_id");
+    for (const campo of ["visita_id", "guida_id"]) if (!parametri.get(campo)) parametri.delete(campo);
     parametri.set("pagina", pagina);
     const risultato = await richiesta(API + "/" + tipo + "?" + parametri);
     if (progressivo !== richieste[tipo]) return;
@@ -245,8 +297,9 @@ async function caricaPrenotazioni(sessione) {
       const riga = corpo.insertRow();
       const celle = [
         ["Nome", prenotazione.nome], ["Email", prenotazione.email], ["Posti", prenotazione.posti],
+        ["Formula", prenotazione.etichetta_formula], ["Audioguide", prenotazione.audioguide],
+        ["Importo previsto", euro(prenotazione.totale_cent)],
         ["Stato", prenotazione.stato === "attiva" ? "Attiva" : "Annullata"],
-        ["Ricevuta il", formatoData.format(new Date(prenotazione.creata_il))],
       ];
       for (const [etichetta, valore] of celle) {
         const cella = riga.insertCell();
@@ -271,6 +324,8 @@ async function caricaDashboard() {
     for (const chiave of ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali"]) {
       elemento(chiave).textContent = dati[chiave].toLocaleString("it-IT");
     }
+    elemento("totale_previsto_cent").textContent = euro(dati.totale_previsto_cent);
+    elemento("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
     const tasso = dati.tasso_occupazione;
     elemento("tasso_occupazione").textContent = tasso === null ? "—"
       : (tasso / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });
@@ -313,10 +368,16 @@ async function salvaEsperienza(dati, id) {
   return id ? "Tipo di visita aggiornato." : "Tipo di visita creato.";
 }
 
+function numeriAccesso(dati) {
+  for (const campo of ["capienza", "durata_minuti", "guida_id"]) {
+    if (dati[campo]) dati[campo] = Number(dati[campo]);
+    else delete dati[campo];
+  }
+}
+
 async function salvaSessione(dati, id) {
   if (!id) dati.visita_id = Number(dati.visita_id);
-  if (dati.capienza) dati.capienza = Number(dati.capienza);
-  else delete dati.capienza;
+  numeriAccesso(dati);
   await scrivi("/sessioni" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaSessione();
   await Promise.all([caricaLista("sessioni"), caricaDashboard()]);
@@ -329,8 +390,7 @@ async function salvaRegola(dati, id) {
   dati.giorni_settimana = [...formRegola.querySelectorAll('[name="giorni_settimana"]:checked')]
     .map((casella) => Number(casella.value));
   dati.giorno_mese = dati.giorno_mese ? Number(dati.giorno_mese) : null;
-  if (dati.capienza) dati.capienza = Number(dati.capienza);
-  else delete dati.capienza;
+  numeriAccesso(dati);
   const risposta = await scrivi("/programmazioni" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaRegola();
   await Promise.all([caricaLista("programmazioni"), caricaDashboard()]);
@@ -346,15 +406,20 @@ async function inizializza() {
     }
     csrf = sessione.csrf;
     elemento("esci").disabled = false;
-    await Promise.all([caricaOpzioniVisite(), caricaDashboard(), caricaLista("sessioni")]);
+    await Promise.all([caricaOpzioniVisite(), caricaGuide(), caricaDashboard(), caricaLista("sessioni")]);
   } catch (errore) {
     gestisciErrore(errore, elemento("stato-admin"));
   }
 }
 
+const gestione = collegaGestione({
+  scrivi, gestisciErrore, aggiornaGuide: caricaGuide, aggiornaVisite: caricaOpzioniVisite,
+});
+
 for (const tipo of viste) {
   document.querySelector('[data-vista="' + tipo + '"]').addEventListener("click", () => attivaVista(tipo));
   const navigazione = elemento("pagine-" + tipo);
+  if (!navigazione || tipo === "prenotazioni") continue;
   navigazione.querySelector(".indietro").addEventListener("click", () => caricaLista(tipo, pagine[tipo] - 1));
   navigazione.querySelector(".avanti").addEventListener("click", () => caricaLista(tipo, pagine[tipo] + 1));
 }
@@ -369,6 +434,13 @@ elemento("ripristina-esperienza").addEventListener("click", () => impostaEsperie
 elemento("ripristina-sessione").addEventListener("click", () => impostaSessione());
 elemento("ripristina-regola").addEventListener("click", () => impostaRegola());
 formRegola.elements.frequenza.addEventListener("change", mostraCampiFrequenza);
+formRegola.elements.visita_id.addEventListener("change", () => mostraCampoGuida(formRegola, "regola"));
+formSessione.elements.visita_id.addEventListener("change", () => mostraCampoGuida(formSessione, "sessione"));
+formEsperienza.elements.modalita.addEventListener("change", () => {
+  const guidata = formEsperienza.elements.modalita.value === "guidata";
+  formEsperienza.elements.capienza_predefinita.value = guidata ? 15 : 40;
+  formEsperienza.elements.durata_minuti.value = guidata ? 60 : 75;
+});
 elemento("esci").addEventListener("click", async () => {
   elemento("esci").disabled = true;
   try {

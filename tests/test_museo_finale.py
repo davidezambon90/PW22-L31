@@ -210,3 +210,10 @@ def test_sicurezza_nuove_rotte(app, admin_client):
         assert anonimo.get(BASE + rotta).status_code == 401
     client, _ = admin_client
     assert client.post(BASE + "/guide", json={"nome": "Ada"}).status_code == 403
+
+
+def test_catalogo_indica_pacchetto_solo_se_la_mostra_e_accessibile(client, accessi):
+    url = f"/api/sessioni?data={GIORNO}&modalita=guidata"
+    assert client.get(url).json["elementi"][0]["formule_applicabili"] == ["museo_guidato", "guidato_mostra"]
+    assert client.post("/api/prenotazioni", json=dati_prenota(accessi["mostra"]["id"], posti=4)).status_code == 201
+    assert client.get(url).json["elementi"][0]["formule_applicabili"] == ["museo_guidato"]

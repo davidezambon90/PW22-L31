@@ -49,6 +49,14 @@
         </div>
         <p>Scegli un’esperienza e consulta i giorni e le fasce orarie disponibili.</p>
       </div>
+      <div class="nav-gestione" aria-label="Percorso nel catalogo">
+        <button type="button" id="percorso-esperienze" aria-pressed="true">Esplora le esperienze</button>
+        <button type="button" id="percorso-giorno" aria-pressed="false">Cerca per giorno</button>
+      </div>
+      <form id="ricerca-giorno" class="filtri-giorno" hidden>
+        <div class="campo"><label for="giorno-catalogo">Giorno della visita</label><input id="giorno-catalogo" name="data" type="date" required></div>
+        <button type="submit">Mostra gli orari</button>
+      </form>
       <form class="filtri" id="filtri-catalogo" role="search">
         <div class="campo"><label for="ricerca">Titolo</label><input id="ricerca" name="q" type="search" maxlength="120" placeholder="Cerca una visita"></div>
         <div class="campo"><label for="categoria">Categoria</label><select id="categoria" name="categoria"><option value="">Tutte le categorie</option></select></div>
@@ -56,8 +64,11 @@
         <button type="submit">Cerca</button>
         <button id="azzera-filtri" type="button" class="bordo">Azzera</button>
       </form>
+      <p id="mostre-del-giorno" class="esito" hidden></p>
       <p id="stato-visite" class="esito" role="status">Caricamento delle visite…</p>
       <div id="elenco-visite" class="griglia-visite"></div>
+      <div id="elenco-giorno" class="griglia-visite" hidden></div>
+      <button id="altre-del-giorno" class="bordo altre-visite" type="button" hidden>Mostra altri orari</button>
       <button id="altre-visite" class="bordo altre-visite" type="button" hidden>Mostra altre visite</button>
       <template id="modello-visita">
         <article class="scheda visita">
@@ -69,7 +80,7 @@
           <p class="descrizione"></p>
           <div class="azioni">
             <span class="durata-visita"></span>
-            <button type="button" class="link-pulsante scegli">Vedi date <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+            <button type="button" class="link-pulsante scegli">Scopri gli orari <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
           </div>
         </article>
       </template>
@@ -83,6 +94,7 @@
         </div>
         <div class="griglia-prenotazione">
           <div>
+            <div class="campo"><label for="formula">Formula di visita</label><select id="formula" required></select></div>
             <div class="campo"><label for="giorno-visita">Giorno della visita</label><select id="giorno-visita" disabled></select></div>
             <p id="stato-sessioni" role="status" class="esito"></p>
             <fieldset id="scelta-sessione" hidden>
@@ -90,22 +102,40 @@
               <div id="fasce" class="fasce"></div>
             </fieldset>
             <button id="altre-sessioni" type="button" class="bordo" hidden>Mostra altri orari</button>
+            <div id="campo-mostra" class="campo" hidden>
+              <label for="fascia-mostra">Fascia per la mostra</label><select id="fascia-mostra"></select>
+              <small id="nota-mostra"></small>
+            </div>
           </div>
           <div>
             <form id="form-prenota" method="post" hidden>
               <p id="riepilogo" class="nota"></p>
-              <div class="campo"><label for="nome">Nome e cognome</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
+              <div class="campo"><label for="posti">Partecipanti</label><input id="posti" name="posti" type="number" min="1" max="10" value="1" required></div>
+              <div class="campo" id="campo-audioguide" hidden>
+                <label for="audioguide">Audioguide</label><input id="audioguide" name="audioguide" type="number" min="0" max="1" value="0">
+                <small>Audioguida opzionale: <span id="prezzo-audioguida"></span> per dispositivo. Il dispositivo con cuffie viene consegnato alla biglietteria il giorno della visita.</small>
+              </div>
+              <div class="campo"><label for="nome">Nome e cognome del referente</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
               <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
-              <div class="campo"><label for="posti">Posti</label><input id="posti" name="posti" type="number" min="1" value="1" required></div>
-              <button type="submit">Conferma prenotazione</button>
+              <div class="conferma" id="preventivo" hidden>
+                <p id="servizi-preventivo"></p>
+                <strong id="totale-preventivo"></strong>
+              </div>
+              <div class="azioni">
+                <button id="calcola-preventivo" type="button" class="bordo">Calcola riepilogo</button>
+                <button id="conferma-prenota" type="submit" disabled>Conferma prenotazione</button>
+              </div>
             </form>
             <p id="stato-prenota" class="esito" role="status" hidden></p>
             <div id="conferma" class="conferma" hidden>
+              <strong>Riepilogo della prenotazione</strong>
+              <div id="dettaglio-conferma"></div>
               <label for="codice-confermato">Codice di prenotazione</label>
               <div class="azioni">
                 <input id="codice-confermato" readonly>
                 <button id="copia-codice" class="bordo" type="button">Copia codice</button>
               </div>
+              <p id="esito-copia" class="esito" role="status" hidden></p>
               <p class="nota">Conserva il codice per annullare la prenotazione.</p>
             </div>
           </div>

@@ -30,3 +30,9 @@ export function mostraEsito(elemento, testo, errore = false) {
   elemento.hidden = !testo;
   elemento.classList.toggle("errore", errore);
 }
+
+/** Formatta senza ricalcolare gli importi già forniti dal backend. */
+const valuta = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
+export function euro(centesimi) {
+  return centesimi === null ? "—" : valuta.format(centesimi / 100);
+}
