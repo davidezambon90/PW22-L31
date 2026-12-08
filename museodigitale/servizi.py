@@ -10,8 +10,9 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import joinedload
 
-from .modelli import Prenotazione, Visita, db
+from .modelli import Prenotazione, Sessione, Visita, db
 
 FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
@@ -90,29 +91,30 @@ def _posti_attivi():
     """Conta i posti attivi della visita selezionata dalla query esterna."""
     return (
         select(func.coalesce(func.sum(Prenotazione.posti), 0))
-        .where(Prenotazione.visita_id == Visita.id, Prenotazione.annullata_il.is_(None))
-        .correlate(Visita)
+        .where(Prenotazione.sessione_id == Sessione.id, Prenotazione.annullata_il.is_(None))
+        .correlate(Sessione)
         .scalar_subquery()
     )
 
 
-def rappresenta_visita(visita, occupati):
+def rappresenta_visita(sessione, occupati):
+    """Mantiene il formato degli endpoint precedenti basati sugli appuntamenti."""
     return {
-        "id": visita.id,
-        "titolo": visita.titolo,
-        "descrizione": visita.descrizione,
-        "inizio_utc": data_iso(visita.inizio_utc),
-        "capienza": visita.capienza,
-        "disponibilita": visita.capienza - occupati,
+        "id": sessione.id,
+        "titolo": sessione.visita.titolo,
+        "descrizione": sessione.visita.descrizione,
+        "inizio_utc": data_iso(sessione.inizio_utc),
+        "capienza": sessione.capienza,
+        "disponibilita": sessione.capienza - occupati,
     }
 
 
 def elenco_visite(*, solo_future):
     """Legge visite e disponibilità con un'unica query."""
     adesso = ora_utc()
-    query = select(Visita, _posti_attivi()).order_by(Visita.inizio_utc, Visita.id)
+    query = select(Sessione, _posti_attivi()).options(joinedload(Sessione.visita)).order_by(Sessione.inizio_utc, Sessione.id)
     if solo_future:
-        query = query.where(Visita.inizio_utc > adesso)
+        query = query.where(Sessione.inizio_utc > adesso)
     risultati = []
     for visita, occupati in db.session.execute(query):
         dati = rappresenta_visita(visita, occupati)
@@ -124,7 +126,7 @@ def elenco_visite(*, solo_future):
 
 def visita_con_disponibilita(visita_id):
     """Carica una visita e la somma dei posti attivi."""
-    riga = db.session.execute(select(Visita, _posti_attivi()).where(Visita.id == visita_id)).one_or_none()
+    riga = db.session.execute(select(Sessione, _posti_attivi()).where(Sessione.id == visita_id)).one_or_none()
     if riga is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     return riga
@@ -136,7 +138,11 @@ def _codice_hash(codice):
 
 def prenota(dati):
     """Conferma i posti solo dopo il commit della prenotazione."""
-    visita_id = intero_positivo(dati.get("visita_id"), "visita_id")
+    # Il vecchio campo visita_id indicava un appuntamento, oggi chiamato sessione.
+    campo = "sessione_id" if "sessione_id" in dati else "visita_id"
+    visita_id = intero_positivo(dati.get(campo), campo)
+    if "sessione_id" in dati and "visita_id" in dati:
+        raise ErroreApplicativo(400, "dati_non_validi", "Invia un solo identificativo della sessione.")
     posti = intero_positivo(dati.get("posti"), "posti")
     nome = testo_obbligatorio(dati, "nome", 120)
     email = _email_normalizzata(dati)
@@ -153,7 +159,7 @@ def prenota(dati):
                     409, "posti_insufficienti", "I posti richiesti non sono più disponibili."
                 )
             db.session.add(Prenotazione(
-                visita_id=visita_id,
+                sessione_id=visita_id,
                 nome=nome,
                 email=email,
                 posti=posti,
@@ -167,7 +173,7 @@ def prenota(dati):
         raise ErroreApplicativo(
             503, "codice_indisponibile", "Impossibile assegnare un codice. Riprova tra poco."
         ) from errore
-    return {"codice": codice, "visita_id": visita_id, "posti": posti}
+    return {"codice": codice, campo: visita_id, "posti": posti}
 
 
 def annulla(dati):
@@ -179,8 +185,8 @@ def annulla(dati):
 
     with scrittura_visite():
         query = (
-            select(Prenotazione, Visita.inizio_utc)
-            .join(Visita)
+            select(Prenotazione, Sessione.inizio_utc)
+            .join(Sessione)
             .where(Prenotazione.codice_hash == _codice_hash(codice), Prenotazione.email == email)
         )
         riga = db.session.execute(query).one_or_none()
@@ -244,10 +250,14 @@ def crea_visita(dati):
     with scrittura_visite():
         if valori["inizio_utc"] <= ora_utc():
             raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
-        visita = Visita(**valori)
-        db.session.add(visita)
+        tipo = Visita(
+            titolo=valori["titolo"], descrizione=valori["descrizione"],
+            capienza_predefinita=valori["capienza"],
+        )
+        sessione = Sessione(visita=tipo, inizio_utc=valori["inizio_utc"], capienza=valori["capienza"])
+        db.session.add(sessione)
         db.session.flush()
-        return rappresenta_visita(visita, occupati=0)
+        return rappresenta_visita(sessione, occupati=0)
 
 
 def modifica_visita(visita_id, dati):
@@ -266,18 +276,24 @@ def modifica_visita(visita_id, dati):
         if valori.get("capienza", visita.capienza) < occupati:
             raise ErroreApplicativo(409, "capienza_insufficiente", "La capienza è inferiore ai posti già prenotati.")
 
-        for campo, valore in valori.items():
-            setattr(visita, campo, valore)
+        campi_comuni = valori.keys() & {"titolo", "descrizione"}
+        if campi_comuni:
+            totale = db.session.scalar(select(func.count()).where(Sessione.visita_id == visita.visita_id))
+            if totale > 1:
+                raise ErroreApplicativo(409, "visita_condivisa", "Modifica i campi comuni dalla tipologia di visita.")
+            for campo in campi_comuni:
+                setattr(visita.visita, campo, valori.pop(campo))
+        aggiorna_sessione(visita, valori)
         return rappresenta_visita(visita, occupati)
 
 
 def elenco_prenotazioni(visita_id):
     """Restituisce le prenotazioni attive e annullate per una visita."""
-    if db.session.get(Visita, visita_id) is None:
+    if db.session.get(Sessione, visita_id) is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     query = (
         select(Prenotazione)
-        .where(Prenotazione.visita_id == visita_id)
+        .where(Prenotazione.sessione_id == visita_id)
         .order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
     )
     return [
@@ -296,13 +312,13 @@ def elenco_prenotazioni(visita_id):
 def indicatori_dashboard():
     """Calcola gli indicatori delle visite future da un'unica lettura SQLite."""
     query = (
-        select(Visita.capienza, func.count(Prenotazione.id), func.coalesce(func.sum(Prenotazione.posti), 0))
+        select(Sessione.capienza, func.count(Prenotazione.id), func.coalesce(func.sum(Prenotazione.posti), 0))
         .outerjoin(Prenotazione, and_(
-            Prenotazione.visita_id == Visita.id,
+            Prenotazione.sessione_id == Sessione.id,
             Prenotazione.annullata_il.is_(None),
         ))
-        .where(Visita.inizio_utc > ora_utc())
-        .group_by(Visita.id, Visita.capienza)
+        .where(Sessione.inizio_utc > ora_utc())
+        .group_by(Sessione.id, Sessione.capienza)
     )
     righe = db.session.execute(query).all()
     capienza = sum(riga[0] for riga in righe)
@@ -314,3 +330,16 @@ def indicatori_dashboard():
         "posti_totali": capienza,
         "tasso_occupazione": round(posti / capienza * 100, 1) if capienza else None,
     }
+
+
+def aggiorna_sessione(sessione, valori):
+    """Applica le modifiche dopo aver escluso appuntamenti duplicati."""
+    inizio = valori.get("inizio_utc", sessione.inizio_utc)
+    if inizio != sessione.inizio_utc:
+        duplicata = db.session.scalar(select(Sessione.id).where(
+            Sessione.visita_id == sessione.visita_id, Sessione.inizio_utc == inizio
+        ))
+        if duplicata is not None:
+            raise ErroreApplicativo(409, "sessione_duplicata", "Una sessione esiste già a questo orario.")
+    for campo, valore in valori.items():
+        setattr(sessione, campo, valore)

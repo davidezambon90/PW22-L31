@@ -7,7 +7,7 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 from museodigitale import create_app
-from museodigitale.modelli import Amministratore, Prenotazione, Visita, db
+from museodigitale.modelli import Amministratore, Prenotazione, Sessione, Visita, db
 
 
 def test_inizializzazione_ripetibile(tmp_path):
@@ -20,7 +20,7 @@ def test_inizializzazione_ripetibile(tmp_path):
     assert percorso.is_file()
     with app.app_context():
         assert set(inspect(db.engine).get_table_names()) == {
-            "amministratori", "prenotazioni", "visite"
+            "amministratori", "prenotazioni", "programmazioni", "sessioni", "visite"
         }
         db.engine.dispose()
 
@@ -34,8 +34,8 @@ def test_pagina_iniziale(client):
 @pytest.mark.parametrize("capienza", [0, -1, 1.5])
 def test_capienza_non_valida(app, capienza):
     with app.app_context():
-        db.session.add(Visita(
-            titolo="Sala A", descrizione="Percorso", inizio_utc=datetime(2030, 3, 10),
+        db.session.add(Sessione(
+            visita=Visita(titolo="Sala A", descrizione="Percorso"), inizio_utc=datetime(2030, 3, 10),
             capienza=capienza,
         ))
         with pytest.raises(IntegrityError, match="capienza_positiva"):
@@ -45,7 +45,7 @@ def test_capienza_non_valida(app, capienza):
 
 def _prenotazione(visita_id, posti=1):
     return Prenotazione(
-        visita_id=visita_id, nome="Ada", email="ada@example.org", posti=posti,
+        sessione_id=visita_id, nome="Ada", email="ada@example.org", posti=posti,
         codice_hash="a" * 64, creata_il=datetime(2030, 3, 1),
     )
 
@@ -63,8 +63,8 @@ def test_chiave_esterna_su_connessioni_distinte(app):
 
 def test_posti_e_codice_vincolati(app):
     with app.app_context():
-        visita = Visita(
-            titolo="Sala A", descrizione="Percorso", inizio_utc=datetime(2030, 3, 10),
+        visita = Sessione(
+            visita=Visita(titolo="Sala A", descrizione="Percorso"), inizio_utc=datetime(2030, 3, 10),
             capienza=3,
         )
         db.session.add(visita)

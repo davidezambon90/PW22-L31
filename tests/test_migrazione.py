@@ -1,0 +1,86 @@
+"""Migrazione di una copia SQLite con lo schema precedente e prenotazioni reali di test."""
+
+import hashlib
+import sqlite3
+from contextlib import closing
+
+from sqlalchemy import select
+
+from museodigitale import create_app
+from museodigitale.modelli import Amministratore, Prenotazione, Sessione, Visita, db
+
+CODICE = "a" * 22
+
+
+def crea_legacy(percorso, *, inconsistente=False):
+    """Riproduce colonne, indici e vincoli rilevanti dell'ultima versione precedente."""
+    with closing(sqlite3.connect(percorso)) as connessione, connessione:
+        connessione.executescript("""
+            CREATE TABLE visite (
+                id INTEGER PRIMARY KEY, titolo VARCHAR(120) NOT NULL,
+                descrizione VARCHAR(2000) NOT NULL, inizio_utc DATETIME NOT NULL,
+                capienza INTEGER NOT NULL CHECK(typeof(capienza) = 'integer' AND capienza > 0)
+            );
+            CREATE INDEX ix_visite_inizio_utc ON visite(inizio_utc);
+            CREATE TABLE prenotazioni (
+                id INTEGER PRIMARY KEY, visita_id INTEGER NOT NULL REFERENCES visite(id) ON DELETE RESTRICT,
+                nome VARCHAR(120) NOT NULL, email VARCHAR(254) NOT NULL,
+                posti INTEGER NOT NULL CHECK(typeof(posti) = 'integer' AND posti > 0),
+                codice_hash VARCHAR(64) NOT NULL UNIQUE, creata_il DATETIME NOT NULL,
+                annullata_il DATETIME
+            );
+            CREATE INDEX ix_prenotazioni_visita_annullamento ON prenotazioni(visita_id, annullata_il);
+            CREATE TABLE amministratori (
+                id INTEGER PRIMARY KEY, username VARCHAR(80) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL
+            );
+            INSERT INTO visite VALUES (21, 'Rotte', 'Carte nautiche', '2099-12-20 09:00:00.000000', 8);
+            INSERT INTO amministratori VALUES (9, 'titolare', 'hash-preesistente');
+        """)
+        annullata = "2026-12-01 10:00:00.000000"
+        attiva = (80, 999 if inconsistente else 21, "Ada", "ada@example.org", 3,
+                  hashlib.sha256(CODICE.encode()).hexdigest(), annullata, None)
+        storica = (81, 21, "Bruno", "bruno@example.org", 2, "f" * 64, annullata, annullata)
+        connessione.executemany("INSERT INTO prenotazioni VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [attiva, storica])
+
+
+def test_migrazione_con_backup_id_e_codici(tmp_path):
+    percorso = tmp_path / "museo.sqlite3"
+    crea_legacy(percorso)
+    app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
+    runner = app.test_cli_runner()
+
+    assert "migrate-db" in runner.invoke(args=["init-db"]).output
+    risposta = runner.invoke(args=["migrate-db"])
+    assert risposta.exit_code == 0, (risposta.output, risposta.exception)
+    backup, = tmp_path.glob("museo.backup-*.sqlite3")
+    with closing(sqlite3.connect(backup)) as connessione:
+        assert connessione.execute("SELECT visita_id FROM prenotazioni ORDER BY id").fetchall() == [(21,), (21,)]
+    assert "già aggiornato" in runner.invoke(args=["migrate-db"]).output
+    assert len(list(tmp_path.glob("museo.backup-*.sqlite3"))) == 1
+
+    with app.app_context():
+        visita = db.session.get(Visita, 21)
+        sessione = db.session.get(Sessione, 21)
+        assert sessione.visita_id == visita.id and sessione.capienza == 8
+        attiva, annullata = db.session.scalars(select(Prenotazione).order_by(Prenotazione.id)).all()
+        assert (attiva.id, attiva.sessione_id, attiva.posti, attiva.annullata_il) == (80, 21, 3, None)
+        assert annullata.id == 81 and annullata.annullata_il is not None
+        assert db.session.get(Amministratore, 9).password_hash == "hash-preesistente"
+    client = app.test_client()
+    assert client.get("/api/visite").json[0]["disponibilita"] == 5
+    assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200
+    assert client.get("/api/visite").json[0]["disponibilita"] == 8
+
+
+def test_migrazione_incoerente_annulla_le_modifiche(tmp_path):
+    percorso = tmp_path / "museo.sqlite3"
+    crea_legacy(percorso, inconsistente=True)
+    app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
+    risposta = app.test_cli_runner().invoke(args=["migrate-db"])
+    assert risposta.exit_code != 0
+    assert "database precedente è conservato" in risposta.output
+    assert len(list(tmp_path.glob("museo.backup-*.sqlite3"))) == 1
+    with closing(sqlite3.connect(percorso)) as connessione:
+        assert connessione.execute("SELECT COUNT(*) FROM prenotazioni").fetchone()[0] == 2
+        assert not connessione.execute("SELECT name FROM sqlite_master WHERE name='sessioni'").fetchall()

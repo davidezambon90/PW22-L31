@@ -42,19 +42,19 @@ def ora_fissa(monkeypatch):
 def crea_visita(app, ora_fissa):
     from datetime import timedelta
 
-    from museodigitale.modelli import Visita
+    from museodigitale.modelli import Sessione, Visita
 
     def salva(*, capienza=3, scarto_giorni=1, titolo="Sala A"):
         with app.app_context():
-            visita = Visita(
-                titolo=titolo,
-                descrizione="Percorso nel museo",
+            visita = Visita(titolo=titolo, descrizione="Percorso nel museo")
+            sessione = Sessione(
+                visita=visita,
                 inizio_utc=ora_fissa + timedelta(days=scarto_giorni),
                 capienza=capienza,
             )
-            db.session.add(visita)
+            db.session.add(sessione)
             db.session.commit()
-            return visita.id
+            return sessione.id
 
     return salva
 

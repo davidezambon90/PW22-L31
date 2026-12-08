@@ -10,6 +10,7 @@ from flask import Flask
 from flask.cli import with_appcontext
 from sqlalchemy import URL, event
 
+from .migrazione import migra_db, schema_precedente
 from .modelli import db
 
 
@@ -59,6 +60,7 @@ def create_app(config=None):
     app.register_blueprint(pagine)
     app.register_blueprint(api)
     app.cli.add_command(inizializza_db)
+    app.cli.add_command(migra_db)
     app.cli.add_command(crea_admin)
     return app
 
@@ -67,5 +69,9 @@ def create_app(config=None):
 @with_appcontext
 def inizializza_db():
     """Crea le tabelle mancanti a partire dai modelli."""
-    db.create_all()
+    with db.engine.begin() as connessione:
+        connessione.exec_driver_sql("BEGIN IMMEDIATE")
+        if schema_precedente(connessione):
+            raise click.ClickException("Schema precedente rilevato. Esegui prima migrate-db.")
+        db.metadata.create_all(connessione)
     click.echo("Schema SQLite inizializzato.")
