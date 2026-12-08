@@ -26,6 +26,17 @@ Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file
 
 `crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. `seed-demo` è facoltativo e va eseguito manualmente sull’istanza dimostrativa. Il catalogo nuovo parte vuoto.
 
+### Aggiornamento da `f9fb50a`
+
+Dopo aver aggiornato il branch, avvia Docker Desktop e mantieni lo stesso progetto Compose, volume e `SECRET_KEY`.
+
+    docker compose up -d --build
+    docker compose ps
+
+All’avvio `init-db` inserisce la voce `bambini` a zero se manca. La struttura di SQLite e gli importi già configurati restano gli stessi. Se usi Flask direttamente, esegui `flask --app museodigitale init-db` prima di riavviare. Per aggiungere gli esempi alle fasce dimostrative future, esegui facoltativamente:
+
+    docker compose exec app flask --app museodigitale seed-demo
+
 ### Aggiornamento da `d05032f`
 
 Per la rifinitura del modulo, dopo aver aggiornato il branch esegui `docker compose up -d --build` con lo stesso progetto Compose, volume e `SECRET_KEY`. Lo schema da `d05032f` supporta già questa versione.
@@ -49,7 +60,7 @@ Per aggiornare un dataset dimostrativo già caricato, esegui il seed dopo l’av
 
     docker compose exec app flask --app museodigitale seed-demo
 
-Senza Docker, esegui `flask --app museodigitale seed-demo` dopo `migrate-db`. Il seed è facoltativo. Su un dataset già aggiornato, come quello generato da `f51c8a2`, non aggiunge ordini o mostre.
+Senza Docker, esegui `flask --app museodigitale seed-demo` dopo `migrate-db`. Il seed è facoltativo. Su un dataset già aggiornato, il seed verifica gli esempi già presenti prima di aggiungerne altri.
 
 Apri [Museo Atlante](http://localhost:8080/) e l’[area amministrativa](http://localhost:8080/admin). Compose pubblica la porta 8080 solo sull’indirizzo locale. `docker compose down` conserva il volume. L’opzione `-v` rimuove il volume e i dati. Per fermare e riaprire il prototipo puoi usare `docker compose stop` e `docker compose up -d`.
 
@@ -68,9 +79,10 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 
 ## Dimostrazione
 
-- Nel catalogo puoi esplorare le tre sezioni o cercare le fasce di un giorno. La mostra in corso precede le future. In sua assenza viene messa in evidenza la prossima. Nell’archivio restano visibili descrizione e periodo.
-- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria e, quando applicabile, il biglietto famiglia. I contatori mostrano i prezzi e i requisiti del listino. Il preventivo si aggiorna automaticamente e la conferma si abilita quando il nuovo importo è disponibile. Si paga in loco.
-- In **Tariffe**, scegli una voce da modificare e salva l’importo in euro. La gratuità resta a zero e lo sconto di pacchetto può compensare al massimo i suoi supplementi. Un prezzo applicato a un ordine confermato resta nello storico. Se un preventivo aperto cambia, il sito presenta il nuovo calcolo e chiede una nuova conferma.
+- In **Visite e mostre** trovi le tab Visita libera, Visite guidate e Mostre temporanee. **Cerca per giorno** mostra gli appuntamenti in ordine cronologico. La mostra in corso precede le future. In sua assenza viene messa in evidenza la prossima. Nell’archivio restano visibili descrizione e periodo.
+- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria. Seleziona direttamente uno o due biglietti Famiglia 2+2. Ognuno occupa quattro posti. Bambini da 0 a 5 anni e altre gratuità hanno voci distinte. Per bambini e junior il modulo chiede di confermare l’accompagnamento quando il gruppo non include un pacchetto famiglia. Guida e sconto combinato sono per prenotazione, la mostra abbinata è per persona e l’audioguida per dispositivo. I contatori mostrano i prezzi e i requisiti del listino. Il calendario usa il fuso Europe/Rome e abilita i giorni con fasce compatibili e posti liberi. Il preventivo si aggiorna automaticamente nel riepilogo La tua visita, a lato su desktop e sotto i dati del referente su mobile. Si paga in loco.
+- Il selettore del modulo propone tutte e cinque le formule. Partendo da una mostra puoi trovare le visite al museo che la precedono e conservare la fascia della mostra scelta quando è compatibile.
+- In **Tariffe**, scegli una voce da modificare e salva l’importo in euro. Bambini e Gratuità restano a zero e lo sconto di pacchetto può compensare al massimo i suoi supplementi. Un prezzo applicato a un ordine confermato resta nello storico. Se un preventivo aperto cambia, il sito presenta il nuovo calcolo e chiede una nuova conferma.
 - In **Panoramica**, seleziona il periodo delle sessioni, la tipologia o la categoria. Nel registro **Prenotazioni**, cerca un referente per nome o email. I pacchetti sono conteggiati una volta per persone e importo.
 - In **Programmazione**, controlla prima l’anteprima di date, orari e conflitti, poi conferma. In **Orari del museo**, imposta i sette giorni e controlla le sessioni già programmate da verificare.
 - La configurazione iniziale prevede lunedì chiuso, martedì–venerdì 09:30–18:00 e fine settimana 10:00–19:00. La homepage legge gli orari salvati e il modulo informazioni registra i messaggi nel gestionale. Usa dati fittizi.
@@ -87,7 +99,7 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
 Il collaudo genera nuovi record fittizi.
 
-- Biglietteria e servizi. [Listino](docs/screenshot/biglietti-tariffe.png) · [Modulo desktop](docs/screenshot/prenotazione.png) · [Modulo mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
-- Catture del sito pubblico. [Homepage](docs/screenshot/homepage.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
+- Biglietteria e servizi. [Calendario](docs/screenshot/calendario-prenotazione.png) · [Riepilogo durante lo scorrimento](docs/screenshot/riepilogo-sticky.png) · [Due famiglie](docs/screenshot/due-famiglie.png) · [Prenotazione combinata](docs/screenshot/combinata-guidata.png) · [Listino](docs/screenshot/biglietti-tariffe.png) · [Modulo desktop](docs/screenshot/prenotazione.png) · [Modulo mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
+- Catture del sito pubblico. [Homepage e header](docs/screenshot/homepage.png) · [Footer](docs/screenshot/footer.png) · [Visita libera](docs/screenshot/visita-libera.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
 - Catture dell’amministrazione. [Panoramica](docs/screenshot/dashboard.png) · [Tariffe](docs/screenshot/tariffe-admin.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
 - API, diagrammi e risultati del collaudo. [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md)

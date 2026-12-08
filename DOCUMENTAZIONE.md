@@ -792,3 +792,91 @@ Il preventivo conserva il debounce di 300 ms, la verifica delle risposte obsolet
 - **114 test pytest superati, 0 falliti, 0 saltati.**
 - Playwright con Chromium ha superato i sei viewport CSS da 1536×864 a 390×844, incluso 1536×864 con scala 1,25. Ha verificato tastiera e contatori, gruppo misto con gratuità, famiglia, limite dei partecipanti, audioguide, sola mostra, preventivo automatico, una risposta ritardata rispetto al preventivo più recente, variazione del listino, conferma e annullamento.
 - Le catture mostrano il modulo completo, a larghezza desktop e mobile. [Desktop](docs/screenshot/prenotazione.png) · [Mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo aggiornato](docs/screenshot/riepilogo-tariffe.png)
+
+## Catalogo unificato, disponibilità e biglietteria
+
+### Catalogo pubblico
+
+La sezione **Visite e mostre** usa una sola area per le tre tab. `collegaCarosello` riceve l’etichetta della vista, riusa lo stesso osservatore e ricalcola i comandi al cambio del contenuto. `creaScheda` rimane il renderer condiviso dal carosello, dall’archivio e dalla ricerca cronologica per giorno. La mostra in corso precede le future e può usare l’illustrazione originale del progetto. Le altre esposizioni attive usano schede più compatte. La navigazione per frammento attiva il percorso e la tab di destinazione e apre l’archivio quando richiesto. La testata mantiene l’accesso ad Amministrazione anche nel menu compatto.
+
+I cinque simboli social sono tracciati SVG locali disegnati per il prototipo e privi di link. Il file non incorpora risorse o librerie di terze parti. I nomi e i marchi appartengono ai rispettivi titolari. Il Museo Egizio, indicato dal committente come riferimento funzionale, ha fornito lo spunto generale per la presentazione delle tariffe, il calendario e il riepilogo persistente. Testi, composizione grafica, codice e risorse visive di Museo Atlante sono propri del progetto. [Museo Egizio](https://www.museoegizio.it/) · [Simboli social](museodigitale/static/media/social.svg)
+
+### Prenotazione e capienza
+
+`calendario.js` visualizza una settimana da lunedì a domenica e abilita le date fornite dall’API. Il backend filtra le fasce future per capienza, orari di apertura e periodo espositivo. Per le formule combinate raggruppa le fasce delle mostre per giorno a Roma e controlla che almeno una coppia rispetti l’ordine, la durata e l’eventuale margine di 15 minuti dopo la visita guidata. Il calendario richiede l’elenco delle date in una chiamata per selezione. Le fasce orarie si caricano soltanto quando il visitatore sceglie un giorno. Le sessioni restano salvate in UTC.
+
+Il selettore offre cinque formule. Partendo da una mostra, il modulo conserva la fascia iniziale nel giorno corrispondente quando è disponibile e cerca il primo accesso compatibile. Quando cambia la formula, il modulo riutilizza le selezioni ancora compatibili. Il visitatore può scegliere un altro giorno o togliere il vincolo sulla mostra. Le date e le fasce trattano la disponibilità per almeno un posto per accesso. Il preventivo e la conferma verificano entrambe le capienze per il gruppo effettivo.
+
+La colonna delle scelte contiene il calendario, gli orari, l’elenco verticale dei biglietti e il referente. `position: sticky` mantiene visibile **La tua visita** entro i confini della prenotazione. Il riepilogo torna nel flusso su schermi stretti o se l’altezza supera lo spazio disponibile. `aggiornaPreventivo` e `calcola` mantengono il debounce di 300 ms, invalidano le risposte obsolete e disabilitano la conferma durante il ricalcolo.
+
+```mermaid
+flowchart LR
+    P["Browser: catalogo, calendario e riepilogo"] -->|HTTP JSON| F["Flask: API pubbliche e amministrative"]
+    F --> D["Python: disponibilità, abbinamenti e tariffe"]
+    D --> S["SQLAlchemy e SQLite: listino, sessioni e storico"]
+```
+
+```mermaid
+flowchart TD
+    A["Scegli formula ed esperienza"] --> B["API date e fasce prenotabili"]
+    B --> C["Seleziona gli accessi compatibili"]
+    C --> D["Scegli biglietti e servizi"]
+    D --> E["API preventivo: verifica posti e calcola prezzi"]
+    E --> F["Conferma con referente e riferimento preventivo"]
+    F --> G["BEGIN IMMEDIATE: ricontrolla capienza e listino"]
+    G -->|Dati invariati| H["Registra un ordine e le righe storiche, poi restituisce il codice"]
+    G -->|Disponibilità o prezzi cambiati| I["Aggiorna le scelte o presenta il nuovo totale"]
+```
+
+### Tariffe e modello dati
+
+`tariffe.py` calcola i partecipanti come somma di quantità per posti rappresentati. Ogni biglietto individuale vale un posto, Famiglia 2+2 ne vale quattro. La famiglia si seleziona direttamente e conserva il prezzo di listino anche quando i quattro ingressi individuali costerebbero meno. Bambini e Gratuità sono due voci a zero. Per bambini e junior, se il gruppo è senza famiglie, occorrono un biglietto per l’accompagnatore e la conferma esplicita che un adulto partecipa. I requisiti si verificano in biglietteria.
+
+Guida e sconto combinato hanno quantità uno. La mostra abbinata usa il numero delle persone e l’audioguida il numero dei dispositivi. Con il listino iniziale, due famiglie costano 62 € con guida e 117 € con guida e mostra. Il limite dello sconto resta la somma della guida e del supplemento mostra per una persona, così anche il pacchetto con un solo ingresso gratuito ha un totale non negativo.
+
+```mermaid
+erDiagram
+    SESSIONI ||--o{ PRENOTAZIONI : "primo accesso"
+    SESSIONI |o--o{ PRENOTAZIONI : "secondo accesso"
+    PRENOTAZIONI ||--o{ RIGHE_TARIFFARIE : "righe applicate"
+    PRENOTAZIONI {
+        int id PK
+        int sessione_id FK
+        int sessione_mostra_id FK
+        int posti "partecipanti effettivi"
+        int totale_cent "importo confermato"
+    }
+    RIGHE_TARIFFARIE {
+        int prenotazione_id PK, FK
+        int posizione PK
+        string codice "ad esempio famiglia"
+        int quantita "pacchetti, ingressi o servizi"
+        int prezzo_unitario_cent "importo alla conferma"
+    }
+    VOCI_LISTINO {
+        string codice PK
+        string descrizione
+        int prezzo_cent "importo corrente"
+    }
+```
+
+SQLite riusa le strutture esistenti. `init-db` aggiunge `bambini` in modo idempotente e aggiorna le precedenti descrizioni iniziali di famiglia e gratuità. I prezzi personalizzati rimangono nel listino corrente e gli ordini storici mantengono importi, etichette, quantità, sessioni e codice. La conferma conserva un solo ordine in una transazione. L’annullamento libera i posti in entrambi gli accessi. Gli esempi aggiunti dal seed usano marcatori stabili e dipendono dalle fasce dimostrative future compatibili. [Aggiornamento Docker](README.md#aggiornamento-da-f9fb50a)
+
+### Contratti API attuali
+
+| Contratto | Comportamento |
+| --- | --- |
+| `GET /api/listino` | `categorie` include `bambini` e `famiglia`. Ogni voce indica `persone` e `unita`. `prezzo_persona_cent` è il riferimento intero e `quota_prenotazione_cent` la quota fissa netta della formula. |
+| `GET /api/esperienze/{id}/date?prenotabili=1` | Restituisce una lista ordinata di date ISO locali con almeno una fascia prenotabile. Accetta `formula`, `mostra_id` (esperienza) e `sessione_mostra_id` (fascia fissata nel giorno selezionato). Senza `prenotabili=1` conserva la risposta precedente, comprese le date esaurite. |
+| `GET /api/esperienze/{id}/sessioni?prenotabili=1` | Usa gli stessi filtri e restituisce le fasce prenotabili con la paginazione esistente e il filtro `data`. |
+| `GET /api/sessioni/{id}/abbinamenti` | Dal museo cerca fasce della mostra successive. Dalla mostra cerca fasce museo precedenti e compatibili. |
+| `POST /api/preventivo` e `POST /api/prenotazioni` | `quantita_tariffe.famiglia` indica il numero di pacchetti. `posti` rappresenta le persone effettive e, quando inviato insieme alle quantità, deve coincidere con il totale. `accompagnamento` è booleano. Il flag storico `famiglia: false` è accettato, mentre `true` e valori diversi da `false` producono `400`. Le famiglie compaiono in `dettaglio_tariffe`. |
+| `GET /api/admin/tariffe` e `PATCH /api/admin/tariffe/{codice}` | Il listino presenta dodici voci e le relative unità. Le modifiche richiedono sessione e CSRF. Bambini e Gratuità mantengono importo zero. |
+
+### Collaudo e limiti
+
+- **pytest: 138 superati, 0 falliti, 0 saltati.** La suite copre quantità famiglia e individuali, minori, listino, disponibilità del calendario per giorno di Roma, capienza di entrambe le sessioni e conferma atomica. Il test di `BEGIN IMMEDIATE` controlla la connessione effettiva usata anche per leggere orari, capienza e listino e scrivere l’ordine con le relative righe.
+- **Chromium 156 con Playwright: 6 viewport superati, 0 falliti, 0 saltati.** Dimensioni CSS 1920×1080, 1536×864 a scala 1,25, 1366×768, 1280×720, 768×1024 e 390×844. Il collaudo ha verificato catalogo, testata e footer, tastiera e touch, mese selezionato, preselezione da Cerca per giorno, scorrimento naturale, riepilogo persistente, contatori, formule combinate in entrambe le direzioni, preventivi obsoleti, variazione del listino e annullamento. [Catture del collaudo](docs/screenshot)
+- Durante il collaudo, il passaggio rapido tra le formule poteva lasciare nel DOM le fasce precedenti durante il caricamento. Il modulo le rimuove subito e conserva in memoria soltanto le scelte da ripristinare se compatibili. Il collaudo aspetta le opzioni effettivamente visibili e abilitate della nuova formula.
+- Un aggiornamento con Docker Compose su Linux ha riletto una copia SQLite prodotta da `f9fb50a`. La verifica ha conservato account e righe storiche, incluso un prezzo famiglia personalizzato a 32,50 €. Sono stati aggiunti tre esempi dopo l’aggiornamento e zero dopo il riavvio. La prima build nel Cloud ha incontrato un errore TLS del proxy verso PyPI. Per eseguire il collaudo è stato montato il certificato del proxy in una copia temporanea del Dockerfile, lasciando la configurazione del repository invariata.
+- La disponibilità del calendario è una fotografia al momento della richiesta. Il preventivo e la conferma la ricontrollano. Un calendario demo senza fasce future compatibili può mostrare meno esempi di prenotazione.
