@@ -45,9 +45,10 @@ def create_app(config=None):
     with app.app_context():
         event.listen(db.engine, "connect", _abilita_chiavi_esterne)
 
-    from .rotte import pagine
+    from .rotte import api, pagine
 
     app.register_blueprint(pagine)
+    app.register_blueprint(api)
     app.cli.add_command(inizializza_db)
     return app
 

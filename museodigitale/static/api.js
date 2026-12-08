@@ -1,0 +1,32 @@
+/** Invia richieste alla API della stessa origine e restituisce il JSON. */
+export async function richiesta(url, { metodo = "GET", dati, csrf } = {}) {
+  const headers = { Accept: "application/json" };
+  if (dati !== undefined) headers["Content-Type"] = "application/json";
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+
+  const risposta = await fetch(url, {
+    method: metodo,
+    headers,
+    body: dati === undefined ? undefined : JSON.stringify(dati),
+  });
+  const corpo = await risposta.json();
+  if (!risposta.ok) {
+    const errore = new Error(corpo.errore?.messaggio || "La richiesta non è riuscita.");
+    errore.stato = risposta.status;
+    throw errore;
+  }
+  return corpo;
+}
+
+export const formatoData = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome",
+  dateStyle: "long",
+  timeStyle: "short",
+});
+
+/** Aggiorna il messaggio letto dalle tecnologie assistive. */
+export function mostraEsito(elemento, testo, errore = false) {
+  elemento.textContent = testo;
+  elemento.hidden = !testo;
+  elemento.classList.toggle("errore", errore);
+}

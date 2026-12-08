@@ -1,13 +1,65 @@
-<!doctype html>
-<html lang="it">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MuseoDigitale</title>
-</head>
-<body>
-  <main>
-    <h1>MuseoDigitale</h1>
-  </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% block script %}
+  <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
+{% endblock %}
+{% block contenuto %}
+  <section class="introduzione">
+    <h1>Visite al museo</h1>
+    <p>Consulta gli appuntamenti e prenota i posti per la tua visita.</p>
+  </section>
+  <div class="catalogo">
+    <section aria-labelledby="titolo-visite">
+      <h2 id="titolo-visite">Prossime visite</h2>
+      <p id="stato-visite" role="status">Caricamento delle visite…</p>
+      <div id="elenco-visite" class="elenco"></div>
+      <template id="modello-visita">
+        <article class="scheda visita">
+          <time class="data-visita"></time>
+          <h3></h3>
+          <p class="descrizione"></p>
+          <div class="azioni">
+            <p class="disponibilita"></p>
+            <button type="button" class="secondario scegli">Scegli visita</button>
+          </div>
+        </article>
+      </template>
+    </section>
+    <div class="elenco">
+      <section class="scheda" aria-labelledby="titolo-prenota">
+        <h2 id="titolo-prenota">Prenota i posti</h2>
+        <form id="form-prenota">
+          <label for="visita">Visita</label>
+          <select id="visita" name="visita_id" required></select>
+          <label for="nome">Nome</label>
+          <input id="nome" name="nome" autocomplete="name" maxlength="120" required>
+          <label for="email-prenota">Email</label>
+          <input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required>
+          <label for="posti">Posti</label>
+          <input id="posti" name="posti" type="number" min="1" value="1" required>
+          <button type="submit" disabled>Conferma prenotazione</button>
+        </form>
+        <p id="stato-prenota" class="esito" role="status" hidden></p>
+        <div id="conferma" hidden>
+          <label for="codice-confermato">Codice di prenotazione</label>
+          <div class="azioni">
+            <input id="codice-confermato" readonly>
+            <button id="copia-codice" class="secondario" type="button">Copia codice</button>
+          </div>
+          <p class="nota">Conserva il codice per annullare la prenotazione.</p>
+        </div>
+      </section>
+      <section class="scheda" aria-labelledby="titolo-annulla">
+        <h2 id="titolo-annulla">Annulla una prenotazione</h2>
+        <form id="form-annulla">
+          <label for="codice-annulla">Codice di prenotazione</label>
+          <input id="codice-annulla" name="codice" minlength="22" maxlength="22" required>
+          <label for="email-annulla">Email usata per prenotare</label>
+          <input id="email-annulla" name="email" type="email" autocomplete="email" maxlength="254" required>
+          <button type="submit" class="secondario">Annulla prenotazione</button>
+        </form>
+        <p id="stato-annulla" class="esito" role="status" hidden></p>
+      </section>
+    </div>
+  </div>
+  <noscript>Attiva JavaScript per consultare le visite e gestire le prenotazioni.</noscript>
+{% endblock %}
