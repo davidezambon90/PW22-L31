@@ -9,12 +9,14 @@ const form = el("form-prenota");
 const giorno = el("giorno-visita");
 const formula = el("formula");
 const mostra = el("fascia-mostra");
-const posti = form.elements.posti;
+const campiTariffa = [...form.querySelectorAll("[data-tariffa]")];
+const famiglia = form.elements.famiglia;
 const audioguide = form.elements.audioguide;
 const aggiornaCarosello = collegaCarosello(
   el("elenco-guidata"), el("controlli-guidate"), el("pagine-guidate"), el("guidate-indietro"), el("guidate-avanti"),
 );
 const modalitaCatalogo = ["autonoma", "guidata", "mostra"];
+const statiMostre = ["in_corso", "prossima", "archivio"];
 let listino = [];
 let ricerca = new URLSearchParams();
 let percorso = "esperienze";
@@ -27,6 +29,9 @@ let versioneCatalogo = 0;
 let versioneFasce = 0;
 let versioneMostra = 0;
 let versioneQuote = 0;
+let attesaPreventivo;
+let prenotazioneInCorso = false;
+let requisitiFamiglia;
 
 function messaggio(errore) {
   return errore.stato ? errore.message : "Impossibile completare la richiesta. Riprova.";
@@ -59,15 +64,23 @@ async function caricaEsperienze(versione) {
   for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
   categoria.value = precedente;
   const periodi = new Map(mostre.map((mostra) => [mostra.visita_id, mostra]));
-  for (const modalita of modalitaCatalogo) el("elenco-" + modalita).replaceChildren();
+  for (const modalita of ["autonoma", "guidata"]) el("elenco-" + modalita).replaceChildren();
+  for (const stato of statiMostre) el("elenco-mostra-" + stato).replaceChildren();
+  // Le mostre condividono la card del catalogo. Il periodo decide in quale gruppo appaiono.
   for (const elemento of risultato.elementi) {
-    el("elenco-" + elemento.modalita).append(creaScheda(elemento, {
+    const periodo = periodi.get(elemento.id);
+    const destinazione = periodo ? "elenco-mostra-" + periodo.stato : "elenco-" + elemento.modalita;
+    if (elemento.modalita === "mostra" && !periodo) continue;
+    el(destinazione).append(creaScheda(elemento, {
       tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita,
-      periodo: periodi.get(elemento.id), dataSelezionata: ricerca.get("data"),
+      periodo, dataSelezionata: ricerca.get("data"),
     }));
   }
+  for (const stato of statiMostre) {
+    el("mostre-" + stato).hidden = !el("elenco-mostra-" + stato).childElementCount;
+  }
   for (const modalita of modalitaCatalogo) {
-    const vuota = !el("elenco-" + modalita).childElementCount;
+    const vuota = !el("elenco-" + modalita).querySelector(".visita");
     el("catalogo-" + modalita).hidden = vuota;
     el("link-" + modalita).hidden = vuota;
   }
@@ -90,7 +103,10 @@ async function caricaGiorno(versione, pagina) {
       pagina === 1 ? richiesta("/api/mostre?data=" + parametri.get("data")) : null,
     ]);
     if (versione !== versioneCatalogo) return;
-    if (mostre) mostraEsito(el("mostre-del-giorno"), mostre.length ? "Mostra aperta: " + mostre[0].titolo : "");
+    if (mostre) {
+      const inProgramma = mostre.find((voce) => voce.stato !== "archivio");
+      mostraEsito(el("mostre-del-giorno"), inProgramma ? "Mostra in programma: " + inProgramma.titolo : "");
+    }
     paginaGiorno = pagina;
     for (const elemento of risultato.elementi) {
       elenco.append(creaScheda(elemento, {
@@ -142,7 +158,7 @@ async function scegliVisita(elemento, accesso = null) {
   el("titolo-prenota").focus({ preventScroll: true });
   el("prenotazione").scrollIntoView({ block: "start" });
   formula.replaceChildren(...listinoModalita(elemento.modalita).map((voce) =>
-    new Option(voce.etichetta + " · " + euro(voce.prezzo_persona_cent) + " a persona", voce.id)));
+    new Option(voce.etichetta, voce.id)));
   giorno.replaceChildren(new Option("Caricamento dei giorni…", ""));
   giorno.disabled = true;
   el("scelta-sessione").hidden = true;
@@ -229,20 +245,47 @@ function selezionaSessione(sessione) {
   aggiornaFormula();
 }
 
-function aggiornaLimiti() {
-  const opzione = mostra.selectedOptions[0];
-  const limite = Math.min(10, sessioneScelta.disponibilita, Number(opzione?.dataset.posti || 10));
-  posti.max = limite;
-  if (Number(posti.value) > limite) posti.value = limite;
-  audioguide.max = posti.value || 0;
-  if (Number(audioguide.value) > Number(posti.value)) audioguide.value = posti.value;
+function quantitaTariffe() {
+  return Object.fromEntries(campiTariffa.filter((campo) => !campo.disabled)
+    .map((campo) => [campo.dataset.tariffa, campo.valueAsNumber]));
+}
+
+function postiDisponibili() {
+  const fasciaAbbinata = mostra.selectedOptions[0];
+  return Math.min(10, sessioneScelta.disponibilita, Number(fasciaAbbinata?.dataset.posti || 10));
+}
+
+function aggiornaPartecipanti() {
+  const soloMostra = visitaScelta.modalita === "mostra";
+  for (const campo of campiTariffa) {
+    campo.disabled = soloMostra && campo.dataset.tariffa !== "intero";
+    campo.parentElement.hidden = campo.disabled;
+  }
+  el("qty-intero").labels[0].textContent = soloMostra ? "Biglietto mostra" : "Intero";
+  const quantita = quantitaTariffe();
+  const posti = Object.values(quantita).reduce((somma, numero) => somma + (numero || 0), 0);
+  famiglia.disabled = soloMostra || !(quantita.intero >= requisitiFamiglia.intero && quantita.junior >= requisitiFamiglia.junior);
+  if (famiglia.disabled) famiglia.checked = false;
+  el("campo-famiglia").hidden = soloMostra;
+  el("limite-partecipanti").textContent = posti + " partecipanti selezionati · fino a " + postiDisponibili() + " posti";
+  audioguide.max = Math.min(Math.max(0, posti), 10);
+  if (Number(audioguide.value) > Number(audioguide.max)) audioguide.value = audioguide.max;
 }
 
 function invalidaQuote() {
   ++versioneQuote;
+  clearTimeout(attesaPreventivo);
   quote = null;
   el("preventivo").hidden = true;
   el("conferma-prenota").disabled = true;
+}
+
+/** Attende che l’utente finisca di cambiare il gruppo, poi aggiorna gli importi dal server. */
+function aggiornaPreventivo() {
+  invalidaQuote();
+  if (form.hidden || !sessioneScelta) return;
+  aggiornaPartecipanti();
+  attesaPreventivo = setTimeout(calcola, 300);
 }
 
 async function aggiornaFormula() {
@@ -256,8 +299,10 @@ async function aggiornaFormula() {
   el("campo-audioguide").hidden = !policy.audioguide;
   form.hidden = policy.combinata;
   el("riepilogo").textContent = formatoData.format(new Date(sessioneScelta.inizio_utc));
-  aggiornaLimiti();
-  if (!policy.combinata) return;
+  if (!policy.combinata) {
+    aggiornaPreventivo();
+    return;
+  }
   el("nota-mostra").textContent = policy.modalita === "autonoma"
     ? "Gli orari sono suggeriti per completare il percorso autonomo prima della mostra."
     : "Le fasce tengono conto della durata della visita guidata e di 15 minuti per raggiungere la mostra.";
@@ -288,13 +333,14 @@ async function aggiornaFormula() {
 function selezionaMostra() {
   invalidaQuote();
   form.hidden = !mostra.value;
-  aggiornaLimiti();
+  aggiornaPreventivo();
 }
 
 function datiPreventivo() {
   const policy = listino.find((voce) => voce.id === formula.value);
   const dati = {
-    sessione_id: sessioneScelta.id, formula: formula.value, posti: Number(posti.value),
+    sessione_id: sessioneScelta.id, formula: formula.value,
+    quantita_tariffe: quantitaTariffe(), famiglia: famiglia.checked,
     audioguide: policy.audioguide ? Number(audioguide.value) : 0,
   };
   if (policy.combinata) dati.sessione_mostra_id = Number(mostra.value);
@@ -306,20 +352,37 @@ function descriviRiepilogo(dati) {
   return [dati.etichetta_formula, ...accessi, dati.posti + " partecipanti · " + dati.audioguide + " audioguide"];
 }
 
+/** Presenta le quantità e i prezzi unitari ricevuti, inclusi sconti e supplementi. */
+function mostraTariffe(destinazione, righe) {
+  destinazione.replaceChildren(...righe.map((riga) => {
+    const elemento = document.createElement("li");
+    elemento.textContent = riga.etichetta + " · " + riga.quantita + " × " + euro(riga.prezzo_unitario_cent);
+    return elemento;
+  }));
+}
+
 async function calcola() {
-  if (!sessioneScelta || !posti.reportValidity() || (!el("campo-audioguide").hidden && !audioguide.reportValidity())) return;
+  if (!sessioneScelta || form.hidden) return;
   invalidaQuote();
   const versione = versioneQuote;
+  const dati = datiPreventivo();
+  const posti = Object.values(dati.quantita_tariffe).reduce((somma, numero) => somma + numero, 0);
+  if (!Number.isInteger(posti) || posti < 1 || posti > postiDisponibili()
+      || campiTariffa.some((campo) => !campo.validity.valid)
+      || (!el("campo-audioguide").hidden && !audioguide.validity.valid)) {
+    mostraEsito(el("stato-prenota"), "Indica quantità intere da 1 a " + postiDisponibili() + " partecipanti e verifica le audioguide.", true);
+    return;
+  }
   mostraEsito(el("stato-prenota"), "");
   try {
-    const dati = datiPreventivo();
     const risposta = await richiesta("/api/preventivo", { metodo: "POST", dati });
     if (versione !== versioneQuote) return;
     quote = { ...dati, totale_cent: risposta.totale_cent };
     el("servizi-preventivo").textContent = descriviRiepilogo(risposta).join(" · ");
+    mostraTariffe(el("righe-preventivo"), risposta.dettaglio_tariffe);
     el("totale-preventivo").textContent = "Totale da pagare in loco " + euro(risposta.totale_cent);
     el("preventivo").hidden = false;
-    el("conferma-prenota").disabled = false;
+    el("conferma-prenota").disabled = prenotazioneInCorso;
   } catch (errore) {
     if (versione === versioneQuote) mostraEsito(el("stato-prenota"), messaggio(errore), true);
   }
@@ -327,7 +390,8 @@ async function calcola() {
 
 async function prenota(evento) {
   evento.preventDefault();
-  if (!quote || el("conferma-prenota").disabled) return;
+  if (!quote || prenotazioneInCorso || el("conferma-prenota").disabled) return;
+  prenotazioneInCorso = true;
   el("conferma-prenota").disabled = true;
   const dati = { ...quote, nome: form.elements.nome.value, email: form.elements.email.value };
   try {
@@ -340,14 +404,20 @@ async function prenota(evento) {
       riga.textContent = testo;
       return riga;
     }));
+    mostraTariffe(el("righe-conferma"), risposta.dettaglio_tariffe);
     el("conferma").hidden = false;
     mostraEsito(el("stato-prenota"), risposta.messaggio_pagamento);
     form.reset();
     await caricaFasce();
   } catch (errore) {
     mostraEsito(el("stato-prenota"), messaggio(errore), true);
-    if (errore.stato === 409) await caricaFasce();
-    else el("conferma-prenota").disabled = false;
+    if (errore.codice === "totale_modificato") {
+      await calcola();
+      if (quote) mostraEsito(el("stato-prenota"), "Il totale è cambiato. Controlla il riepilogo aggiornato prima di confermare.");
+    } else if (errore.stato === 409) await caricaFasce();
+  } finally {
+    prenotazioneInCorso = false;
+    el("conferma-prenota").disabled = !quote;
   }
 }
 
@@ -395,11 +465,9 @@ el("altre-del-giorno").addEventListener("click", () => caricaCatalogo(paginaGior
 giorno.addEventListener("change", () => caricaFasce());
 formula.addEventListener("change", aggiornaFormula);
 mostra.addEventListener("change", selezionaMostra);
-posti.addEventListener("input", () => {
-  aggiornaLimiti();
-  invalidaQuote();
-});
-audioguide.addEventListener("input", invalidaQuote);
+for (const campo of campiTariffa) campo.addEventListener("input", aggiornaPreventivo);
+famiglia.addEventListener("change", aggiornaPreventivo);
+audioguide.addEventListener("input", aggiornaPreventivo);
 el("altre-sessioni").addEventListener("click", () => caricaFasce(paginaFasce + 1));
 el("calcola-preventivo").addEventListener("click", calcola);
 form.addEventListener("submit", prenota);
@@ -416,6 +484,7 @@ el("copia-codice").addEventListener("click", async () => {
 
 richiesta("/api/listino").then((dati) => {
   listino = dati.formule;
+  requisitiFamiglia = dati.famiglia;
   el("prezzo-audioguida").textContent = euro(dati.prezzo_audioguida_cent).replace(",00", "");
   caricaCatalogo();
 }).catch((errore) => mostraEsito(el("stato-visite"), messaggio(errore), true));

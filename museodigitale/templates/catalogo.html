@@ -1,12 +1,20 @@
 {% extends "base.html" %}
+{% block classe_pagina %}pagina-pubblica{% endblock %}
+{% macro euro(cent) -%}
+  {{ '−' if cent < 0 else '' }}{{ '%d,%02d €'|format((cent|abs) // 100, (cent|abs) % 100) }}
+{%- endmacro %}
 {% block script %}
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='contatti.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='navigazione.js') }}"></script>
 {% endblock %}
 {% block navigazione %}
-  <nav class="nav-pubblica" aria-label="Navigazione principale">
+  <button class="bordo menu-pubblico" type="button" aria-expanded="false" aria-controls="nav-pubblica" hidden>Menu</button>
+  <nav class="nav-pubblica" id="nav-pubblica" aria-label="Navigazione principale">
     <a href="#museo">Il museo</a>
     <a href="#visite">Visite</a>
+    <a href="#biglietti">Biglietti e tariffe</a>
+    <a href="#prima-di-salpare">Prima di salpare</a>
     <a href="#orari-contatti">Orari e contatti</a>
     <a href="#richiedi-informazioni">Informazioni</a>
     <a href="#annulla">Annulla prenotazione</a>
@@ -95,7 +103,20 @@
         <section class="sezione-catalogo" aria-labelledby="titolo-mostre" id="catalogo-mostra">
           <h3 id="titolo-mostre">Mostre temporanee</h3>
           <p>Prenota un ingresso alla mostra oppure abbinalo al museo.</p>
-          <div class="griglia-visite" id="elenco-mostra"></div>
+          <div id="elenco-mostra">
+            <section class="gruppo-mostre" id="mostre-in_corso" aria-labelledby="titolo-mostre-corso" hidden>
+              <h4 id="titolo-mostre-corso">In corso</h4>
+              <div class="griglia-visite" id="elenco-mostra-in_corso"></div>
+            </section>
+            <section class="gruppo-mostre" id="mostre-prossima" aria-labelledby="titolo-mostre-prossime" hidden>
+              <h4 id="titolo-mostre-prossime">Prossimamente</h4>
+              <div class="griglia-visite" id="elenco-mostra-prossima"></div>
+            </section>
+            <details class="gruppo-mostre archivio-mostre" id="mostre-archivio" hidden>
+              <summary>Archivio mostre</summary>
+              <div class="griglia-visite" id="elenco-mostra-archivio"></div>
+            </details>
+          </div>
         </section>
       </div>
       <div id="elenco-giorno" class="griglia-visite" hidden></div>
@@ -144,7 +165,22 @@
           <div>
             <form id="form-prenota" method="post" hidden>
               <p id="riepilogo" class="nota"></p>
-              <div class="campo"><label for="posti">Partecipanti</label><input id="posti" name="posti" type="number" min="1" max="10" value="1" required></div>
+              <fieldset class="selettore-tariffe" aria-describedby="limite-partecipanti">
+                <legend>Partecipanti per tariffa</legend>
+                <div class="quantita-tariffe">
+                  {% for categoria in listino.categorie %}
+                  <div class="campo">
+                    <label for="qty-{{ categoria.id }}">{{ categoria.etichetta }}</label>
+                    <input id="qty-{{ categoria.id }}" data-tariffa="{{ categoria.id }}" type="number" min="0" max="10" step="1" value="{{ 1 if loop.first else 0 }}" required>
+                  </div>
+                  {% endfor %}
+                </div>
+                <p id="limite-partecipanti" class="nota" aria-live="polite"></p>
+                <div id="campo-famiglia" class="opzione-famiglia">
+                  <label><input id="famiglia" name="famiglia" type="checkbox" aria-describedby="requisiti-famiglia"> Applica un biglietto famiglia</label>
+                  <small id="requisiti-famiglia">Includi nel gruppo due partecipanti interi e due junior. Il biglietto copre il loro ingresso.</small>
+                </div>
+              </fieldset>
               <div class="campo" id="campo-audioguide" hidden>
                 <label for="audioguide">Audioguide</label><input id="audioguide" name="audioguide" type="number" min="0" max="1" value="0">
                 <small>Audioguida opzionale: <span id="prezzo-audioguida"></span> per dispositivo. Il dispositivo con cuffie viene consegnato alla biglietteria il giorno della visita.</small>
@@ -153,6 +189,7 @@
               <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
               <div class="conferma" id="preventivo" hidden>
                 <p id="servizi-preventivo"></p>
+                <ul id="righe-preventivo" class="dettaglio-tariffe" aria-label="Dettaglio delle tariffe"></ul>
                 <strong id="totale-preventivo"></strong>
               </div>
               <div class="azioni">
@@ -164,6 +201,7 @@
             <div id="conferma" class="conferma" hidden>
               <strong>Riepilogo della prenotazione</strong>
               <div id="dettaglio-conferma"></div>
+              <ul id="righe-conferma" class="dettaglio-tariffe" aria-label="Tariffe confermate"></ul>
               <label for="codice-confermato">Codice di prenotazione</label>
               <div class="azioni">
                 <input id="codice-confermato" readonly>
@@ -176,6 +214,83 @@
         </div>
       </section>
       <noscript>Attiva JavaScript per consultare le visite e gestire le prenotazioni.</noscript>
+    </div>
+  </section>
+
+  <section class="contenitore sezione-visitatori" id="biglietti" aria-labelledby="titolo-biglietti">
+    <div class="titolo-sezione">
+      <div>
+        <p class="soprattitolo"><span></span> Biglietteria</p>
+        <h2 id="titolo-biglietti">Biglietti e tariffe</h2>
+      </div>
+      <p>Pagamento in loco. Le tariffe sono dimostrative e il personale verifica i requisiti alla biglietteria.</p>
+    </div>
+    <div class="griglia-biglietteria">
+      <div class="scheda pannello-admin">
+        <h3>Ingresso alla collezione</h3>
+        <dl class="listino-pubblico">
+          {% for categoria in listino.categorie %}
+          <div><dt>{{ categoria.etichetta }} <small>{{ categoria.requisiti }}</small></dt><dd>{{ euro(categoria.prezzo_cent) }}</dd></div>
+          {% endfor %}
+          <div><dt>{{ listino.famiglia.etichetta }} <small>Due interi e due junior 6–14 anni. Un pacchetto per prenotazione.</small></dt><dd>{{ euro(listino.famiglia.prezzo_cent) }}</dd></div>
+        </dl>
+      </div>
+      <div class="scheda pannello-admin">
+        <h3>Visite e servizi aggiuntivi</h3>
+        <p class="nota">Gli importi delle formule qui sotto sono per un partecipante con tariffa intera.</p>
+        <dl class="listino-pubblico">
+          {% for formula in listino.formule %}
+          <div><dt>{{ formula.etichetta }}</dt><dd>{{ euro(formula.prezzo_persona_cent) }}</dd></div>
+          {% endfor %}
+          <div><dt>Audioguida fisica <small>Facoltativa durante la visita autonoma. Prezzo per dispositivo.</small></dt><dd>{{ euro(listino.prezzo_audioguida_cent) }}</dd></div>
+        </dl>
+        <p class="nota">Le agevolazioni si applicano all’ingresso al museo. Guida e mostra abbinata prevedono questi importi a persona.</p>
+        <dl class="listino-pubblico">
+          {% for riga in listino.supplementi %}
+          <div><dt>{{ riga.etichetta }}</dt><dd>{{ '+' if riga.prezzo_cent > 0 else '' }}{{ euro(riga.prezzo_cent) }}</dd></div>
+          {% endfor %}
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="fascia-catalogo" id="prima-di-salpare" aria-labelledby="titolo-salpare">
+    <div class="contenitore">
+      <h2 id="titolo-salpare">Prima di salpare – Informazioni per la visita</h2>
+      <div class="griglia-visite consigli-visita">
+        <article class="scheda pannello-admin">
+          <h3>Alla biglietteria</h3>
+          <p>Arriva qualche minuto prima della fascia scelta. Tieni a portata di mano il codice della prenotazione e paga in loco. Se hai richiesto un’audioguida, ritirala qui e riportala alla fine della visita.</p>
+        </article>
+        <article class="scheda pannello-admin">
+          <h3>Nelle sale</h3>
+          <p>Lascia spazio agli altri visitatori e osserva carte e modelli senza toccarli. Nelle aree che lo consentono puoi scattare fotografie personali senza flash.</p>
+        </article>
+        <article class="scheda pannello-admin">
+          <h3>Organizza il percorso</h3>
+          <p>Viaggia leggero. Se porti bagagli ingombranti o vuoi informazioni sull’accessibilità, scrivici prima dell’arrivo.</p>
+          <a href="#richiedi-informazioni">Richiedi informazioni</a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="contenitore sezione-visitatori" id="servizi-museo" aria-labelledby="titolo-servizi">
+    <h2 id="titolo-servizi">Servizi del museo</h2>
+    <div class="griglia-biglietteria consigli-visita">
+      <article class="scheda pannello-admin">
+        <h3>Caffè Atlante</h3>
+        <p>Una piccola sosta dopo la visita, con caffè e qualcosa da gustare prima di riprendere il percorso.</p>
+        <p class="nota">Il caffè segue i giorni di apertura del museo e opera nella fascia 10:00–17:30, entro gli orari delle sale.</p>
+        <details id="orari-caffe" hidden>
+          <summary>Orari del Caffè Atlante</summary>
+          <dl id="settimana-caffe" class="orari-pubblici"></dl>
+        </details>
+      </article>
+      <article class="scheda pannello-admin">
+        <h3>Wi-Fi gratuito</h3>
+        <p>La rete ospiti dimostrativa si chiama <strong>ATLANTE-GUEST</strong>. Le istruzioni per collegarsi vengono fornite all’ingresso.</p>
+      </article>
     </div>
   </section>
 

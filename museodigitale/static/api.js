@@ -13,6 +13,7 @@ export async function richiesta(url, { metodo = "GET", dati, csrf } = {}) {
   if (!risposta.ok) {
     const errore = new Error(corpo.errore?.messaggio || "La richiesta non è riuscita.");
     errore.stato = risposta.status;
+    errore.codice = corpo.errore?.codice;
     throw errore;
   }
   return corpo;

@@ -153,6 +153,23 @@ function vocePrenotazione(record) {
     dettaglio.textContent = riga;
     testo.append(dettaglio);
   }
+  if (record.tariffe_legacy) {
+    const nota = document.createElement("p");
+    nota.textContent = "Prenotazione precedente alla biglietteria differenziata.";
+    if (record.prezzo_persona_cent !== null) nota.textContent += " Prezzo unitario registrato " + euro(record.prezzo_persona_cent) + ".";
+    testo.append(nota);
+  } else {
+    const dettaglio = document.createElement("details");
+    const titoloTariffe = document.createElement("summary");
+    titoloTariffe.textContent = "Dettaglio tariffe";
+    dettaglio.append(titoloTariffe);
+    for (const riga of record.dettaglio_tariffe) {
+      const voce = document.createElement("p");
+      voce.textContent = riga.etichetta + " · " + riga.quantita + " × " + euro(riga.prezzo_unitario_cent);
+      dettaglio.append(voce);
+    }
+    testo.append(dettaglio);
+  }
   li.append(testo);
   return li;
 }

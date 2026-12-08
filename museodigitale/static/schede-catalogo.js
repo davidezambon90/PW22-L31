@@ -36,11 +36,17 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
   frammento.querySelector(".descrizione").textContent = perGiorno
     ? [ora(elemento), mostra ? "" : durata, disponibilita(elemento)].filter(Boolean).join(" · ")
     : elemento.descrizione;
+  if (!perGiorno) indicaPeriodo(frammento, periodo);
+  if (periodo?.stato === "archivio") {
+    frammento.querySelector(".azioni").remove();
+    return frammento;
+  }
+  const unita = mostra ? " a persona" : " tariffa intera";
   frammento.querySelector(".durata-visita").textContent = perGiorno
     ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
-      .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent)).join(" · ")
-    : [mostra ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + " a persona"].filter(Boolean).join(" · ");
-  if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, periodo, dataSelezionata);
+      .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent) + unita).join(" · ")
+    : [mostra ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + unita].filter(Boolean).join(" · ");
+  if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata);
 
   const pulsante = frammento.querySelector(".scegli");
   if (perGiorno) {
@@ -52,13 +58,15 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
   return frammento;
 }
 
+function indicaPeriodo(scheda, periodo) {
+  if (!periodo) return;
+  const date = scheda.querySelector(".periodo-mostra");
+  date.textContent = "Dal " + dataLeggibile(periodo.data_inizio) + " al " + dataLeggibile(periodo.data_fine);
+  date.hidden = false;
+}
+
 /** Usa la fascia individuata dal server, che privilegia gli orari con posti liberi. */
-function indicaProssimaFascia(scheda, prossima, periodo, dataSelezionata) {
-  if (periodo) {
-    const date = scheda.querySelector(".periodo-mostra");
-    date.textContent = "Dal " + dataLeggibile(periodo.data_inizio) + " al " + dataLeggibile(periodo.data_fine);
-    date.hidden = false;
-  }
+function indicaProssimaFascia(scheda, prossima, dataSelezionata) {
   const nota = scheda.querySelector(".prossima-visita");
   if (prossima) {
     const prefisso = dataSelezionata ? "Fascia del giorno · " : prossima.disponibilita ? "Prossima disponibilità · " : "Prossima fascia · ";

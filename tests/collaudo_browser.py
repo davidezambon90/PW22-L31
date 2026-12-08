@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -134,22 +135,32 @@ def _scegli_pacchetto(pagina, giorno, titolo_mostra):
 
 
 def _prenota(pagina, cartella):
-    pagina.get_by_label("Partecipanti").fill("3")
+    famiglia = pagina.get_by_role("checkbox", name="Applica un biglietto famiglia")
+    expect(famiglia).to_be_disabled()
+    pagina.locator("#qty-intero").fill("2")
+    pagina.locator("#qty-junior").fill("2")
+    pagina.locator("#qty-studente").fill("1")
+    pagina.locator("#qty-gratuito").fill("1")
+    famiglia.check()
     pagina.get_by_label("Audioguide", exact=True).fill("2")
     pagina.get_by_label("Nome e cognome del referente").fill("Ada Demo Clin")
     pagina.locator("#email-prenota").fill("collaudo@example.com")
-    pagina.get_by_role("button", name="Calcola riepilogo").click()
-    expect(pagina.locator("#totale-preventivo")).to_contain_text("61,00")
-    pagina.get_by_label("Partecipanti").fill("2")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Biglietto famiglia")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Gratuito")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Supplemento mostra abbinata")
+    pagina.locator("#qty-intero").fill("10")
     expect(pagina.get_by_role("button", name="Conferma prenotazione")).to_be_disabled()
+    expect(pagina.locator("#stato-prenota")).to_contain_text("da 1 a 10 partecipanti")
     expect(pagina.get_by_label("Nome e cognome del referente")).to_have_value("Ada Demo Clin")
-    pagina.get_by_label("Partecipanti").fill("3")
-    pagina.get_by_role("button", name="Calcola riepilogo").click()
-    expect(pagina.locator("#totale-preventivo")).to_contain_text("61,00")
+    pagina.locator("#qty-intero").fill("2")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
     _screenshot(pagina, cartella, "prenotazione", "#prenotazione")
+    if cartella is not None:
+        pagina.locator("#preventivo").screenshot(path=cartella / "riepilogo-tariffe.png", scale="css")
     pagina.get_by_role("button", name="Conferma prenotazione").click()
     expect(pagina.get_by_text("Prenotazione confermata. Il pagamento verrà effettuato direttamente alla biglietteria del museo il giorno della visita.")).to_be_visible()
-    expect(pagina.locator("#dettaglio-conferma")).to_contain_text("61,00")
+    expect(pagina.locator("#dettaglio-conferma")).to_contain_text("81,00")
     codice = pagina.locator("#codice-confermato").input_value()
     assert len(codice) == 22
     pagina.get_by_role("button", name="Copia codice").click()
@@ -168,9 +179,11 @@ def _registro(pagina, giorno, stato):
     filtri.get_by_label("Stato", exact=True).select_option(stato)
     filtri.get_by_role("button", name="Filtra prenotazioni").click()
     record = pagina.locator("#lista-prenotazioni li").filter(has_text="collaudo@example.com")
-    expect(record).to_contain_text("3 partecipanti · 2 audioguide")
-    expect(record).to_contain_text("61,00")
+    expect(record).to_contain_text("6 partecipanti · 2 audioguide")
+    expect(record).to_contain_text("81,00")
     expect(record).to_contain_text(stato)
+    record.get_by_text("Dettaglio tariffe", exact=True).click()
+    expect(record.get_by_text("Biglietto famiglia", exact=False)).to_be_visible()
     ricerca = filtri.get_by_label("Nome o email del referente")
     ricerca.fill("ASSENTE")
     expect(pagina.locator("#stato-elenco-prenotazioni")).to_contain_text("Nessuna prenotazione")
@@ -241,7 +254,9 @@ def _mostre_pubbliche(pagina, cartella=None):
     """Verifica l’ancora, i contenuti essenziali della mostra e la sua identità visiva."""
     pagina.get_by_role("link", name="Mostre temporanee", exact=True).click()
     assert pagina.url.endswith("#catalogo-mostra")
-    scheda = pagina.locator("#elenco-mostra .visita-mostra").first
+    expect(pagina.locator("#mostre-in_corso")).to_be_visible()
+    expect(pagina.locator("#mostre-prossima")).to_be_visible()
+    scheda = pagina.locator("#elenco-mostra-prossima .visita-mostra").first
     expect(scheda.locator("img")).to_have_count(0)
     expect(scheda.locator('[data-icona="mostra"]')).to_be_visible()
     expect(scheda.locator(".descrizione")).not_to_be_empty()
@@ -253,6 +268,71 @@ def _mostre_pubbliche(pagina, cartella=None):
     colore_visita = pagina.locator("#elenco-guidata .visita").first.evaluate("(el) => getComputedStyle(el).backgroundColor")
     assert colore_mostra != colore_visita
     _screenshot(pagina, cartella, "mostre-temporanee", "#catalogo-mostra")
+    archivio = pagina.locator("#mostre-archivio")
+    archivio.locator("summary").click()
+    archiviata = archivio.locator(".visita").first
+    expect(archiviata.locator(".periodo-mostra")).to_be_visible()
+    expect(archiviata.locator(".descrizione")).not_to_be_empty()
+    expect(archiviata.locator(".scegli")).to_have_count(0)
+    _screenshot(pagina, cartella, "archivio-mostre", "#mostre-archivio")
+    archivio.locator("summary").click()
+
+
+def _testata_pubblica(pagina):
+    """Esercita direzione di scroll, focus e menu mobile senza animazioni."""
+    testata = pagina.locator(".testata")
+    nascosta = re.compile("testata-nascosta")
+    compatta = re.compile("testata-compatta")
+    expect(testata).to_be_in_viewport()
+    pagina.evaluate("scrollTo(0, 350)")
+    expect(testata).to_have_class(nascosta)
+    pagina.evaluate("scrollTo(0, 347)")
+    expect(testata).to_have_class(nascosta)
+    pagina.evaluate("scrollTo(0, 260)")
+    expect(testata).not_to_have_class(nascosta)
+    expect(testata).to_have_class(compatta)
+
+    comando = pagina.get_by_role("button", name="Menu", exact=True)
+    if comando.is_visible():
+        comando.click()
+        expect(comando).to_have_attribute("aria-expanded", "true")
+        expect(testata.get_by_role("link", name="Biglietti e tariffe")).to_be_visible()
+        pagina.evaluate("scrollTo(0, 480)")
+        expect(testata).to_be_in_viewport()
+        comando.press("Escape")
+        expect(comando).to_have_attribute("aria-expanded", "false")
+        expect(comando).to_be_focused()
+        comando.blur()
+    else:
+        biglietti = testata.get_by_role("link", name="Biglietti e tariffe")
+        biglietti.focus()
+        pagina.evaluate("scrollTo(0, 480)")
+        expect(testata).to_be_in_viewport()
+        biglietti.blur()
+    pagina.evaluate("scrollTo(0, 0)")
+    expect(testata).not_to_have_class(compatta)
+
+
+def _collegamento_pubblico(pagina, nome):
+    pagina.evaluate("scrollTo(0, 0)")
+    menu = pagina.get_by_role("button", name="Menu", exact=True)
+    if menu.is_visible():
+        menu.click()
+    pagina.get_by_role("navigation", name="Navigazione principale").get_by_role("link", name=nome, exact=True).click()
+
+
+def _servizi_visitatori(pagina, cartella=None):
+    _collegamento_pubblico(pagina, "Biglietti e tariffe")
+    expect(pagina.locator("#titolo-biglietti")).to_be_in_viewport()
+    expect(pagina.locator("#biglietti")).to_contain_text("28,00 €")
+    expect(pagina.locator("#biglietti")).to_contain_text("Pagamento in loco")
+    _screenshot(pagina, cartella, "biglietti-tariffe", "#biglietti")
+    expect(pagina.locator("#prima-di-salpare")).to_contain_text("senza flash")
+    expect(pagina.locator("#servizi-museo")).to_contain_text("ATLANTE-GUEST")
+    pagina.locator("#orari-caffe summary").click()
+    expect(pagina.locator("#settimana-caffe")).to_contain_text("10:00–17:30")
+    _screenshot(pagina, cartella, "servizi-visitatori", "#prima-di-salpare")
+
 
 
 def _schede_per_giorno(pagina):
@@ -344,7 +424,7 @@ def _informazioni(pubblico, admin, cartella):
     expect(voce).to_contain_text("Gestita")
 
 
-def _modifica_orario(admin, giorno, mostra, cartella):
+def _modifica_orario(browser, admin, giorno, mostra, cartella, base):
     admin.get_by_role("button", name="Orari del museo", exact=True).click()
     form = admin.locator("#form-orari")
     riga = form.locator(f'[data-giorno="{giorno.isoweekday()}"]')
@@ -354,6 +434,11 @@ def _modifica_orario(admin, giorno, mostra, cartella):
     salva.click()
     expect(admin.locator("#lista-orari-avvisi")).to_contain_text(mostra)
     _screenshot(admin, cartella, "orari-admin", "#vista-orari")
+    verifica = browser.new_page(reduced_motion="reduce")
+    verifica.goto(base)
+    verifica.locator("#orari-caffe summary").click()
+    expect(verifica.locator("#settimana-caffe dd").nth(giorno.weekday())).to_have_text("10:00–12:45")
+    verifica.close()
     riga.get_by_label("Chiusura").fill("18:00")
     salva.click()
     expect(admin.locator("#lista-orari-avvisi")).not_to_contain_text(mostra)
@@ -382,11 +467,13 @@ def _viewports(browser, storage, base, giorno, mostra):
         with browser.new_context(**opzioni, has_touch=larghezza == 390, device_scale_factor=1.25 if larghezza == 1536 else 1) as contesto:
             pagina = contesto.new_page()
             pagina.goto(base)
+            _testata_pubblica(pagina)
+            _servizi_visitatori(pagina)
             _carosello(pagina, attese=15)
             if larghezza == 390:
                 _scorri_touch(contesto, pagina)
             _mostre_pubbliche(pagina)
-            pagina.get_by_role("link", name="Informazioni", exact=True).click()
+            _collegamento_pubblico(pagina, "Informazioni")
             assert pagina.url.endswith("#richiedi-informazioni")
             expect(pagina.locator("#titolo-richiesta")).to_be_in_viewport()
             _scegli_pacchetto(pagina, giorno, mostra)
@@ -441,6 +528,7 @@ def collauda(base, utente, password, chromium, cartella):
         _carosello(pubblico, cartella)
         _mostre_pubbliche(pubblico, cartella)
         _filtro_catalogo(pubblico)
+        _servizi_visitatori(pubblico, cartella)
         prossimo = oggi + timedelta(days=1)
         if prossimo.weekday() == 0:
             prossimo += timedelta(days=1)
@@ -454,13 +542,13 @@ def collauda(base, utente, password, chromium, cartella):
         codice = _prenota(pubblico, cartella)
 
         filtro = _panorama(admin, giorno)
-        expect(admin.locator("#totale_previsto_cent")).to_contain_text("61,00")
+        expect(admin.locator("#totale_previsto_cent")).to_contain_text("81,00")
         filtro.get_by_label("Tipologia").select_option("mostra")
         expect(admin.locator("#visite_future")).to_have_text("1")
-        expect(admin.locator("#totale_previsto_cent")).to_contain_text("61,00")
+        expect(admin.locator("#totale_previsto_cent")).to_contain_text("81,00")
         expect(admin.locator("#audioguide_totali")).to_have_text("0")
         _registro(admin, giorno, "attiva")
-        _modifica_orario(admin, giorno, mostra, cartella)
+        _modifica_orario(browser, admin, giorno, mostra, cartella, base)
         _informazioni(pubblico, admin, cartella)
         _annulla(pubblico, codice)
         _panorama(admin, giorno)
@@ -471,7 +559,7 @@ def collauda(base, utente, password, chromium, cartella):
         expect(admin).to_have_url(base + "/admin/login")
         assert not errori, errori
         browser.close()
-        print("Chromium: pacchetto di gruppo, audioguide, importo in loco, annullamento e gestione verificati.")
+        print("Chromium: biglietteria, pacchetto famiglia, archivio, servizi, annullamento e gestione verificati.")
 
 
 def main():
