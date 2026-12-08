@@ -67,7 +67,9 @@ async function caricaVisite(pagina = 1) {
     categoria.replaceChildren(new Option("Tutte le categorie", ""));
     for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
     categoria.value = selezionata;
-    mostraEsito(elemento("stato-visite"), elenco.childElementCount ? "" : "Nessuna visita corrisponde alla ricerca.");
+    const usaFiltri = [...ricercaAttiva.values()].some(Boolean);
+    const statoVuoto = usaFiltri ? "Nessuna visita corrisponde alla ricerca." : "Il catalogo delle visite è ancora vuoto.";
+    mostraEsito(elemento("stato-visite"), elenco.childElementCount ? "" : statoVuoto);
   } catch (errore) {
     if (richiestaCorrente === richiestaCatalogo) mostraEsito(elemento("stato-visite"), messaggio(errore), true);
   } finally {
@@ -104,7 +106,10 @@ async function scegliVisita(visita) {
     if (selettoreGiorno.value) await caricaSessioni();
     else if (!giorni.length) mostraEsito(elemento("stato-sessioni"), "Le prossime date non sono ancora in programma.");
   } catch (errore) {
-    if (richiestaCorrente === richiestaSessioni) mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
+    if (richiestaCorrente === richiestaSessioni) {
+      selettoreGiorno.replaceChildren(new Option("Giorni non disponibili", ""));
+      mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
+    }
   }
 }
 

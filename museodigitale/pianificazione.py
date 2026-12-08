@@ -132,7 +132,7 @@ def salva_esperienza(dati, visita_id=None):
     if visita_id is None:
         for campo in ("titolo", "descrizione"):
             valori[campo] = testo_obbligatorio(dati, campo, campi_testo[campo])
-    with servizi.scrittura_visite():
+    with servizi.transazione_scrittura():
         if visita_id is None:
             visita = Visita(**valori)
             db.session.add(visita)
@@ -146,7 +146,7 @@ def salva_esperienza(dati, visita_id=None):
 
 def _sessione(sessione, occupati):
     return {
-        **servizi.rappresenta_visita(sessione, occupati),
+        **servizi.rappresenta_appuntamento_legacy(sessione, occupati),
         "visita_id": sessione.visita_id,
         "programmazione_id": sessione.programmazione_id,
         "data_locale": data_locale(sessione.inizio_utc).isoformat(),
@@ -167,7 +167,7 @@ def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future"):
     """Restituisce sessioni ordinate, con disponibilità calcolata per appuntamento."""
     if periodo not in {"future", "passate", "tutte"}:
         raise ErroreApplicativo(400, "dati_non_validi", "Periodo non valido.")
-    query = select(Sessione, servizi._posti_attivi()).options(joinedload(Sessione.visita))
+    query = select(Sessione, servizi.posti_attivi_sessione()).options(joinedload(Sessione.visita))
     if visita_id is not None:
         _carica(Visita, visita_id, "Visita")
         query = query.where(Sessione.visita_id == visita_id)
@@ -189,8 +189,8 @@ def crea_sessione(dati):
     if dati.keys() - {"visita_id", "inizio_locale", "capienza"}:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia i campi previsti per la sessione.")
     visita_id = intero_positivo(dati.get("visita_id"), "visita_id")
-    inizio = servizi._interpreta_orario(dati)
-    with servizi.scrittura_visite():
+    inizio = servizi.interpreta_orario(dati)
+    with servizi.transazione_scrittura():
         visita = _carica(Visita, visita_id, "Visita")
         capienza = intero_positivo(dati.get("capienza", visita.capienza_predefinita), "capienza")
         if inizio <= servizi.ora_utc():
@@ -209,11 +209,11 @@ def modifica_sessione(sessione_id, dati):
         raise ErroreApplicativo(400, "dati_non_validi", "Invia orario o capienza della sessione.")
     valori = {}
     if "inizio_locale" in dati:
-        valori["inizio_utc"] = servizi._interpreta_orario(dati)
+        valori["inizio_utc"] = servizi.interpreta_orario(dati)
     if "capienza" in dati:
         valori["capienza"] = intero_positivo(dati["capienza"], "capienza")
-    with servizi.scrittura_visite():
-        sessione, occupati = servizi.visita_con_disponibilita(sessione_id)
+    with servizi.transazione_scrittura():
+        sessione, occupati = servizi.sessione_con_disponibilita(sessione_id)
         servizi.verifica_modifica_sessione(sessione, occupati, valori)
         servizi.aggiorna_sessione(sessione, valori)
         return _sessione(sessione, occupati)
@@ -251,7 +251,7 @@ def _leggi_fasce(valori):
     return sorted(set(valori))
 
 
-def _campi_regola(dati, capienza):
+def valori_programmazione(dati, capienza):
     frequenza = dati.get("frequenza", "singola")
     if frequenza not in ("singola", "settimanale", "mensile"):
         raise ErroreApplicativo(400, "dati_non_validi", "Frequenza non valida.")
@@ -290,7 +290,7 @@ def orari_programmati(valori):
         for fascia in valori["fasce_orarie"]:
             if len(istanti) == MASSIMO_SESSIONI:
                 raise ErroreApplicativo(400, "limite_sessioni", f"Il limite è di {MASSIMO_SESSIONI} sessioni per regola.")
-            istanti.append(servizi._interpreta_orario({"inizio_locale": f"{giorno.isoformat()}T{fascia}"}))
+            istanti.append(servizi.interpreta_orario({"inizio_locale": f"{giorno.isoformat()}T{fascia}"}))
     return istanti
 
 
@@ -319,17 +319,17 @@ def salva_programmazione(dati, regola_id=None):
         ammessi.remove("visita_id")
     if not dati or dati.keys() - ammessi:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia i campi previsti per la programmazione.")
-    with servizi.scrittura_visite():
+    with servizi.transazione_scrittura():
         if regola_id is None:
             visita = _carica(Visita, dati.get("visita_id"), "Visita")
-            valori = _campi_regola(dati, visita.capienza_predefinita)
+            valori = valori_programmazione(dati, visita.capienza_predefinita)
             regola = Programmazione(visita=visita, **valori)
             db.session.add(regola)
             db.session.flush()
             conteggi = materializza(regola, orari_programmati(valori))
             return {**_regola(regola), **conteggi}
         regola = _carica(Programmazione, regola_id, "Programmazione")
-        valori = _campi_regola({**_regola(regola), **dati}, regola.capienza)
+        valori = valori_programmazione({**_regola(regola), **dati}, regola.capienza)
         orari_programmati(valori)
         for campo, valore in valori.items():
             setattr(regola, campo, valore)
@@ -338,7 +338,7 @@ def salva_programmazione(dati, regola_id=None):
 
 def rigenera_programmazione(regola_id):
     """Usa la regola corrente per aggiungere orari futuri mancanti."""
-    with servizi.scrittura_visite():
+    with servizi.transazione_scrittura():
         regola = _carica(Programmazione, regola_id, "Programmazione")
-        valori = _campi_regola(_regola(regola), regola.capienza)
+        valori = valori_programmazione(_regola(regola), regola.capienza)
         return materializza(regola, orari_programmati(valori))

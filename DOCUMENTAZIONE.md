@@ -241,3 +241,154 @@ Il prototipo opera con un database SQLite e un solo processo applicativo. Il loc
 - Le **11 coppie metodo–percorso** della tabella API coincidono con quelle registrate nella mappa delle rotte Flask.
 - Con Mermaid 11.12.3 e Chromium sono stati analizzati e resi in formato SVG tutti e tre i diagrammi presenti nel documento. Mermaid è servito alla verifica della documentazione.
 - `git diff --check` ha verificato la formattazione della modifica finale.
+
+## Evoluzione – Museo Atlante, sessioni e programmazione
+
+Le sezioni precedenti documentano l’implementazione iniziale. Il contratto attuale e il collaudo dell’evoluzione sono riportati qui.
+
+### Processo e redesign
+
+Museo Atlante è un’istituzione immaginaria ambientata a Genova. I temi delle visite sono navigazione, esplorazioni, cartografia, storia marittima, scienza e costruzioni navali. I testi del catalogo propongono percorsi plausibili per questo contesto simulato.
+
+Nella prima versione il personale ripeteva titolo e descrizione per ogni appuntamento. Nel processo aggiornato crea una tipologia culturale, inserisce una sessione singola o una programmazione e consulta le prenotazioni della sessione selezionata. Il visitatore filtra le esperienze per titolo, categoria e giorno. Dopo aver scelto l’esperienza, seleziona un giorno e un orario. Il server conferma i posti sulla sessione specifica e rilascia il codice per l’annullamento. La dashboard conta sessioni future, prenotazioni attive e posti.
+
+Il sito usa Jinja, CSS e JavaScript vanilla. Le date/orari e lo stato dei posti sono separati visivamente dal modulo di contatto. L’area amministrativa offre viste dedicate a calendario, tipi di visita e programmazioni. Il calendario è paginato e filtra per tipo, giorno e periodo. Le tabelle si dispongono in schede su schermi piccoli e le etichette visive supplementari sono escluse dal nome accessibile delle celle.
+
+Le due immagini WebP locali, `modello-navale.webp` e `carta-nautica.webp`, sono illustrazioni fotografiche generate per il museo immaginario con OpenAI ImageGen. Fraunces e DM Sans sono distribuiti localmente come WOFF2 con i testi della SIL Open Font License nella stessa cartella. L’icona SVG della bussola è originale del progetto. I colori di fondo e i font di sistema offrono una resa di riserva mentre si caricano gli asset locali.
+
+### Modello relazionale corrente
+
+```mermaid
+erDiagram
+    VISITE ||--o{ SESSIONI : offre
+    VISITE ||--o{ PROGRAMMAZIONI : pianifica
+    PROGRAMMAZIONI o|--o{ SESSIONI : genera
+    SESSIONI ||--o{ PRENOTAZIONI : riceve
+    VISITE {
+        int id PK
+        string titolo
+        string descrizione
+        string categoria
+        int durata_minuti
+        int capienza_predefinita
+        string codice_demo UK "Facoltativo"
+    }
+    PROGRAMMAZIONI {
+        int id PK
+        int visita_id FK
+        date data_iniziale
+        date data_finale
+        string frequenza
+        json giorni_settimana
+        int giorno_mese "Facoltativo"
+        json fasce_orarie
+        int capienza
+    }
+    SESSIONI {
+        int id PK
+        int visita_id FK
+        int programmazione_id FK "Facoltativo"
+        datetime inizio_utc
+        int capienza
+    }
+    PRENOTAZIONI {
+        int id PK
+        int sessione_id FK
+        string nome
+        string email
+        int posti
+        string codice_hash UK
+        datetime creata_il
+        datetime annullata_il "Facoltativo"
+    }
+    AMMINISTRATORI {
+        int id PK
+        string username UK
+        string password_hash
+    }
+```
+
+Il vincolo univoco su `(sessioni.visita_id, sessioni.inizio_utc)` impedisce due appuntamenti identici per lo stesso tipo. Le chiavi esterne hanno cancellazione restrittiva. La capienza predefinita viene copiata nella sessione o nella regola al momento della creazione. Le capienze delle sessioni già create sono indipendenti. La disponibilità è la capienza meno la somma dei posti attivi della stessa sessione. L’amministratore può cambiare capienza fino ai posti già prenotati. L’orario resta stabile in presenza di prenotazioni attive e le sessioni già iniziate sono consultabili nello storico.
+
+### Prenotazione e transazioni
+
+```mermaid
+sequenceDiagram
+    actor V as Visitatore
+    participant B as Browser
+    participant F as Flask
+    participant D as SQLite
+    V->>B: Sceglie esperienza, giorno e fascia
+    B->>F: POST /api/prenotazioni con sessione_id
+    F->>D: BEGIN IMMEDIATE
+    F->>D: Legge capienza e posti attivi della sessione
+    alt Sessione futura e capienza sufficiente
+        F->>D: Inserisce prenotazione e hash del codice
+        F->>D: COMMIT
+        F-->>B: 201 e codice copiabile
+    else Sessione iniziata o posti insufficienti
+        F->>D: ROLLBACK
+        F-->>B: 409 con messaggio
+    end
+```
+
+La prenotazione e la modifica della capienza usano la stessa disciplina di scrittura SQLite. Una scrittura concorrente attende al massimo il timeout configurato e poi rilegge i dati sotto lock. La traccia SQL verifica che la transazione, la lettura e l’inserimento condividano la stessa connessione SQLAlchemy. L’annullamento conserva il record e riapre i posti di quella sessione. Un codice legacy continua a funzionare.
+
+### Algoritmo delle ricorrenze
+
+Il servizio scorre un periodo inclusivo di massimo 366 giorni. Per una data singola seleziona il giorno iniziale. Per una ricorrenza settimanale seleziona i giorni ISO indicati, da 1 lunedì a 7 domenica. Per una mensile confronta il giorno del mese e salta i mesi che ne sono privi. Aggiunge ogni fascia locale distinta, fino a 12 per regola, e converte da Europe/Rome a UTC. Le conversioni ambigue o inesistenti causano il rifiuto dell’operazione intera. Il limite complessivo è 180 orari per regola.
+
+La creazione di una regola salva e genera le sessioni mancanti in un’unica transazione. Gli orari trascorsi vengono contati e saltati. Modificare una regola aggiorna la definizione. L’azione esplicita Genera sessioni la rilegge e crea gli orari futuri presenti nella nuova definizione e ancora assenti. Le sessioni esistenti, le loro capienze, lo storico e le prenotazioni restano disponibili. Il vincolo univoco e `BEGIN IMMEDIATE` proteggono la materializzazione anche con richieste concorrenti.
+
+### Migrazione SQLite
+
+`migrate-db` riconosce il vecchio schema dalla colonna `visite.inizio_utc`. Riserva la scrittura, crea una copia consistente tramite l’API di backup SQLite, rinomina le tabelle precedenti e genera quelle nuove con i modelli Code First. Per ciascun vecchio appuntamento crea una tipologia con lo stesso ID e una sessione con lo stesso ID, capienza e istante UTC. Copia ciascuna prenotazione con il proprio ID, hash, dati e stato e usa il precedente ID dell’appuntamento come `sessione_id`. Gli amministratori restano nella tabella originale. Il comando verifica le chiavi esterne prima di rimuovere le tabelle temporanee e fare commit.
+
+`init-db` riconosce la struttura legacy e indirizza al comando di migrazione. Un errore durante la conversione lascia la struttura precedente tramite rollback e il backup resta disponibile. Il backup può essere conservato fuori dal volume seguendo il README. Riunire vecchi appuntamenti simili sotto un unico tipo richiederebbe una decisione sul contenuto e viene lasciato a un’eventuale revisione del catalogo.
+
+### Endpoint aggiunti e compatibilità
+
+| Metodo e percorso | Contratto |
+| --- | --- |
+| `GET /api/esperienze` | Catalogo paginato, filtri `q`, `categoria`, `data` e `pagina`. Restituisce `elementi`, `pagina`, `ha_altre` e `categorie`. |
+| `GET /api/esperienze/{id}/date` | Giorni locali futuri che hanno sessioni, anche esaurite. |
+| `GET /api/esperienze/{id}/sessioni` | Sessioni future e disponibilità. Filtri `data` e `pagina`. |
+| `GET /api/admin/esperienze` | Catalogo dei tipi di visita riservato. |
+| `POST /api/admin/esperienze` | Crea una tipologia da titolo, descrizione, categoria, durata e capienza predefinita. |
+| `PATCH /api/admin/esperienze/{id}` | Modifica i campi condivisi dalle sessioni. |
+| `GET /api/admin/sessioni` | Sessioni con filtri `visita_id`, `data`, `periodo` e `pagina`. |
+| `POST /api/admin/sessioni` | Crea un appuntamento da `visita_id`, `inizio_locale` e capienza facoltativa. |
+| `PATCH /api/admin/sessioni/{id}` | Modifica capienza o data/orario nei limiti consentiti. |
+| `GET /api/admin/sessioni/{id}/prenotazioni` | Storico della sessione, con prenotazioni attive e annullate. |
+| `GET /api/admin/programmazioni` | Regole di programmazione con paginazione. |
+| `POST /api/admin/programmazioni` | Crea e materializza una regola; restituisce regola e conteggi. |
+| `PATCH /api/admin/programmazioni/{id}` | Aggiorna i campi della regola con tipologia invariata. |
+| `POST /api/admin/programmazioni/{id}/genera` | Genera gli orari mancanti. Restituisce `create`, `gia_presenti` e `trascorse`. |
+
+Le API amministrative conservano sessione, CSRF sulle scritture e risposte JSON di errore. `POST /api/prenotazioni` accetta oggi `sessione_id` e continua ad accettare `visita_id` come alias del vecchio identificativo di appuntamento. Invia un solo identificativo. `GET /api/visite` mantiene il formato precedente degli appuntamenti, così come le rotte `/api/admin/visite`. Una modifica legacy di titolo o descrizione riceve `409` quando il tipo è condiviso da più sessioni. La creazione legacy crea una tipologia e una singola sessione. Le API di annullamento, autenticazione e dashboard mantengono lo stesso contratto.
+
+### Dati dimostrativi e Docker
+
+`seed-demo` usa seme fisso 22031 e date relative al giorno della prima esecuzione nel fuso di Roma. Genera 14 tipologie, 24 regole, 84 sessioni future e 8 storiche, con 148 prenotazioni attive o annullate. Le capienze variano con il tipo di esperienza. Il marcatore univoco `codice_demo` identifica le tipologie demo e rende il comando idempotente. Il dataset è inserito in una transazione e non sovrascrive i record esistenti. Nomi ed email sono fittizi e usano `example.com`. Per mantenere operativamente distinti i dati, usa il seed su un’istanza dedicata alla dimostrazione.
+
+Compose espone un solo servizio con SQLite su volume nominato. Il comando manuale è `docker compose exec app flask --app museodigitale seed-demo`. L’aggiornamento Windows conserva il volume e usa una singola invocazione di `migrate-db` prima di riavviare il servizio. I passaggi sono nel README.
+
+### Limiti ed evoluzioni
+
+Le regole generano sessioni entro una finestra finita. Gli appuntamenti sono modificabili singolarmente. SQLite serializza le scritture dell’applicazione e la dashboard fotografa lo stato all’apertura o al ricaricamento della vista. Un’evoluzione del prototipo può studiare l’uso in rete da parte di più operatori, i tempi di coda, l’archiviazione periodica e una procedura operativa di backup.
+
+### Collaudo eseguito
+
+| Verifica | Esito |
+| --- | --- |
+| Suite pytest, Python 3.12.14 | **57 superati, 0 falliti, 0 saltati**. La suite iniziale contava 44 test. I casi aggiunti verificano il nuovo calendario, le regole, i vincoli, il database precedente e il seed. |
+| Chromium, flusso pubblico e amministrativo | Login errato e corretto, creazione di un tipo di visita, tre orari nello stesso giorno, sei appuntamenti settimanali, rigenerazione senza duplicati, ricerca, prenotazione, copia del codice, annullamento, storico e dashboard verificati. |
+| Chromium, responsive | Controlli visibili e nessun overflow orizzontale nei viewport CSS 1536×864, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Il viewport prioritario è stato verificato anche con fattore di scala del dispositivo 1,25. |
+| Docker Compose, installazione nuova | Avvio con schema nuovo e catalogo vuoto, caricamento manuale di 92 sessioni, secondo seed senza inserimenti. |
+| Docker Compose, aggiornamento | Un database temporaneo generato con il codice precedente, contenente una prenotazione attiva e una annullata, è stato copiato nel volume di prova. Il comando ha creato il backup, conservato i dati e reso nuovamente annullabile la prenotazione attiva con lo stesso codice. Il seed è riuscito dopo la migrazione. |
+| Documentazione | Le 25 coppie metodo–percorso delle tabelle coincidono con le rotte Flask. I cinque blocchi Mermaid storici e correnti sono stati analizzati e resi in Chromium con Mermaid 11.12.3. |
+| Verifiche complementari | `node --check` per i moduli JavaScript, `pip check` per le dipendenze e `git diff --check` hanno completato senza errori. |
+
+Il primo controllo Chromium a 390×844 ha rilevato che le etichette visuali della tabella impilata entravano nel nome accessibile delle celle. La correzione usa etichette supplementari con `aria-hidden` e il collaudo è stato ripetuto. Le quattro catture sono in [docs/screenshot](docs/screenshot).
+
+Il collaudo è stato eseguito su Linux Cloud. La configurazione Compose è stata verificata per la porta 8080. Per l’esecuzione di prova è stata usata la porta host 18083 e per la build è stata fornita la CA del proxy tramite un segreto temporaneo BuildKit. Le istruzioni Windows descrivono l’aggiornamento Docker Desktop con conservazione del volume.

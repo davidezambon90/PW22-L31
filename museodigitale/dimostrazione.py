@@ -85,14 +85,14 @@ def _inserisci_visite(oggi):
         )
         db.session.add(visita)
         for dati in _regole_demo(indice, oggi):
-            valori = pianificazione._campi_regola(dati, capienza)
+            valori = pianificazione.valori_programmazione(dati, capienza)
             regola = Programmazione(visita=visita, **valori)
             db.session.add(regola)
             db.session.flush()
             pianificazione.materializza(regola, pianificazione.orari_programmati(valori))
         if indice < 8:
             giorno_passato = oggi - timedelta(days=2 + indice * 3)
-            inizio = servizi._interpreta_orario({"inizio_locale": f"{giorno_passato}T11:00"})
+            inizio = servizi.interpreta_orario({"inizio_locale": f"{giorno_passato}T11:00"})
             db.session.add(Sessione(visita=visita, inizio_utc=inizio, capienza=capienza))
     db.session.flush()
 
@@ -123,7 +123,7 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
             db.session.add(Prenotazione(
                 sessione_id=sessione.id, nome=f"Visitatore demo {totale:03d}",
                 email=f"visitatore{totale:03d}@example.com", posti=posti,
-                codice_hash=servizi._codice_hash(codice), creata_il=ricevuta,
+                codice_hash=servizi.hash_codice(codice), creata_il=ricevuta,
                 annullata_il=ricevuta + timedelta(days=1) if annullata else None,
             ))
     return totale
@@ -133,7 +133,7 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
 @with_appcontext
 def carica_demo():
     """Inserisce visite, sessioni e prenotazioni fittizie nel database inizializzato."""
-    with servizi.scrittura_visite():
+    with servizi.transazione_scrittura():
         gia_caricato = db.session.scalar(select(Visita.id).where(Visita.codice_demo.startswith(PREFISSO_DEMO)).limit(1))
         if gia_caricato is not None:
             click.echo("Dataset Museo Atlante già presente. Nessun dato aggiunto.")

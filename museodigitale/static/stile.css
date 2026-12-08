@@ -99,10 +99,12 @@ small { color: var(--attenuato); }
 .nav-pubblica { display: flex; justify-content: center; gap: clamp(.8rem, 2.6vw, 2.4rem); }
 .nav-pubblica a, .ritorno { color: var(--testo); font-size: .91rem; font-weight: 650; text-decoration: none; }
 .nav-pubblica a:hover, .ritorno:hover { text-decoration: underline; }
-.accesso-link svg, .testa-visita svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.accesso-link svg, .testa-visita svg, .link-pulsante svg, .ritorno svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.ritorno { display: inline-flex; align-items: center; gap: .3rem; }
+.link-pulsante svg, .ritorno svg { width: .95rem; }
 .eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(28rem, 38vw, 38rem); background: #172f28; color: var(--avorio); overflow: hidden; }
 .eroe-foto { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: cover; object-position: center 52%; }
-.eroe::after { content: ""; z-index: -1; position: absolute; inset: 0; background: linear-gradient(90deg, #172f28 5%, #172f28f2 26%, #172f2880 55%, #172f2812 78%); }
+.eroe::after { content: ""; z-index: -1; position: absolute; inset: 0; background: linear-gradient(90deg, #172f28 24%, #172f28ee 32%, #172f2880 55%, #172f2812 78%); }
 .eroe-corpo { padding-block: 4.5rem; }
 .eroe .soprattitolo, .accesso-foto .soprattitolo { color: #efd39e; }
 .eroe h1 { color: #fff9ea; margin-top: .6rem; font-size: clamp(3.55rem, 7.7vw, 7.6rem); }
@@ -180,6 +182,7 @@ table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th, td { padding: .55rem .36rem; border-bottom: 1px solid var(--bordo); text-align: left; overflow-wrap: anywhere; }
 th { color: var(--verde); font-size: .84rem; }
 td { font-size: .89rem; }
+.etichetta-mobile { display: none; }
 
 .piè-pagina { padding-block: 2rem; background: var(--verde-scuro); color: #ebeee5; }
 .piede { display: grid; grid-template-columns: 1.15fr 1fr 1fr; align-items: center; gap: 1.45rem; }
@@ -234,7 +237,7 @@ td { font-size: .89rem; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   tr { padding: .35rem 0; border-bottom: 1px solid var(--bordo); }
   td { display: grid; grid-template-columns: minmax(0, 5.6rem) minmax(0, 1fr); gap: .3rem; padding: .16rem 0; border: 0; }
-  td::before { content: attr(data-etichetta); color: var(--verde); font-weight: 700; }
+  .etichetta-mobile { display: inline; color: var(--verde); font-weight: 700; }
 }
 
 @media (prefers-reduced-motion: reduce) {

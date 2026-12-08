@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 
 from museodigitale import create_app
 from museodigitale.modelli import Prenotazione, Programmazione, Sessione, Visita, db
-from museodigitale.servizi import _posti_attivi
+from museodigitale.servizi import posti_attivi_sessione
 
 
 def _fotografia(app):
@@ -34,7 +34,7 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
     with app.app_context():
         assert db.session.get(Sessione, preesistente).visita.codice_demo is None
         assert db.session.scalar(select(func.count()).select_from(Visita)) == 15
-        query = select(Sessione, _posti_attivi()).join(Visita).where(Visita.codice_demo.is_not(None))
+        query = select(Sessione, posti_attivi_sessione()).join(Visita).where(Visita.codice_demo.is_not(None))
         righe = db.session.execute(query).all()
         future = [(s, occupati) for s, occupati in righe if s.inizio_utc > ora_fissa]
         assert len(future) == 84 and len(righe) == 92

@@ -250,8 +250,12 @@ async function caricaPrenotazioni(sessione) {
       ];
       for (const [etichetta, valore] of celle) {
         const cella = riga.insertCell();
-        cella.dataset.etichetta = etichetta;
-        cella.textContent = valore;
+        // La tabella impilata ripete l'etichetta solo a livello visivo.
+        const etichettaMobile = document.createElement("span");
+        etichettaMobile.className = "etichetta-mobile";
+        etichettaMobile.setAttribute("aria-hidden", "true");
+        etichettaMobile.textContent = etichetta;
+        cella.append(etichettaMobile, document.createTextNode(valore));
       }
     }
     tabella.hidden = !prenotazioni.length;

@@ -56,7 +56,7 @@ def catalogo():
 
 @api.get("/visite")
 def visite_pubbliche():
-    return jsonify(servizi.elenco_visite(solo_future=True))
+    return jsonify(servizi.elenco_appuntamenti_legacy(solo_future=True))
 
 
 @api.post("/prenotazioni")
@@ -127,18 +127,18 @@ def logout():
 
 @admin.get("/visite")
 def visite_admin():
-    return jsonify(servizi.elenco_visite(solo_future=False))
+    return jsonify(servizi.elenco_appuntamenti_legacy(solo_future=False))
 
 
 @admin.post("/visite")
 def nuova_visita():
-    return jsonify(servizi.crea_visita(corpo_json())), 201
+    return jsonify(servizi.crea_appuntamento_legacy(corpo_json())), 201
 
 
 @admin.patch("/visite/<int:visita_id>")
 def aggiorna_visita(visita_id):
     servizi.intero_positivo(visita_id, "visita_id")
-    return jsonify(servizi.modifica_visita(visita_id, corpo_json()))
+    return jsonify(servizi.modifica_appuntamento_legacy(visita_id, corpo_json()))
 
 
 @admin.get("/visite/<int:visita_id>/prenotazioni")

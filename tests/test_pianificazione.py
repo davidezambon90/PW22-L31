@@ -139,3 +139,19 @@ def test_protezione_nuovi_endpoint(client, admin_client, esperienza):
     for path in ("/esperienze", "/sessioni", "/programmazioni", "/sessioni/1/prenotazioni"):
         assert anonimo.get(BASE + path).status_code == 401
     assert client.post(BASE + "/programmazioni", json={"visita_id": esperienza["id"]}).status_code == 403
+
+
+def test_sessione_singola_e_filtro_giorno_locale(admin_client, esperienza):
+    client, headers = admin_client
+    visita_id = esperienza["id"]
+    risposta = client.post(BASE + "/sessioni", json={
+        "visita_id": visita_id, "inizio_locale": "2035-06-05T00:30",
+    }, headers=headers)
+    assert risposta.status_code == 201
+    assert risposta.json["capienza"] == esperienza["capienza_predefinita"]
+    assert risposta.json["inizio_utc"] == "2035-06-04T22:30:00Z"
+    assert risposta.json["data_locale"] == "2035-06-05"
+    assert risposta.json["programmazione_id"] is None
+    filtro = f"{BASE}/sessioni?visita_id={visita_id}&data=2035-06-05"
+    assert client.get(filtro).json["elementi"] == [risposta.json]
+    assert client.get(f"/api/esperienze/{visita_id}/sessioni?data=2035-06-04").json["elementi"] == []

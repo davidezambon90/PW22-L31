@@ -66,7 +66,7 @@ def data_iso(istante):
 
 
 @contextmanager
-def scrittura_visite():
+def transazione_scrittura():
     """Riserva la scrittura prima delle letture che decidono la disponibilità."""
     try:
         # La sessione conserva questa connessione fino al commit o al rollback.
@@ -87,8 +87,8 @@ def scrittura_visite():
         raise
 
 
-def _posti_attivi():
-    """Conta i posti attivi della visita selezionata dalla query esterna."""
+def posti_attivi_sessione():
+    """Conta i posti attivi della sessione selezionata dalla query esterna."""
     return (
         select(func.coalesce(func.sum(Prenotazione.posti), 0))
         .where(Prenotazione.sessione_id == Sessione.id, Prenotazione.annullata_il.is_(None))
@@ -97,7 +97,7 @@ def _posti_attivi():
     )
 
 
-def rappresenta_visita(sessione, occupati):
+def rappresenta_appuntamento_legacy(sessione, occupati):
     """Mantiene il formato degli endpoint precedenti basati sugli appuntamenti."""
     return {
         "id": sessione.id,
@@ -109,30 +109,30 @@ def rappresenta_visita(sessione, occupati):
     }
 
 
-def elenco_visite(*, solo_future):
+def elenco_appuntamenti_legacy(*, solo_future):
     """Legge visite e disponibilità con un'unica query."""
     adesso = ora_utc()
-    query = select(Sessione, _posti_attivi()).options(joinedload(Sessione.visita)).order_by(Sessione.inizio_utc, Sessione.id)
+    query = select(Sessione, posti_attivi_sessione()).options(joinedload(Sessione.visita)).order_by(Sessione.inizio_utc, Sessione.id)
     if solo_future:
         query = query.where(Sessione.inizio_utc > adesso)
     risultati = []
     for visita, occupati in db.session.execute(query):
-        dati = rappresenta_visita(visita, occupati)
+        dati = rappresenta_appuntamento_legacy(visita, occupati)
         if not solo_future:
             dati["modificabile"] = visita.inizio_utc > adesso
         risultati.append(dati)
     return risultati
 
 
-def visita_con_disponibilita(visita_id):
-    """Carica una visita e la somma dei posti attivi."""
-    riga = db.session.execute(select(Sessione, _posti_attivi()).where(Sessione.id == visita_id)).one_or_none()
+def sessione_con_disponibilita(sessione_id):
+    """Carica una sessione e la somma dei posti attivi."""
+    riga = db.session.execute(select(Sessione, posti_attivi_sessione()).where(Sessione.id == sessione_id)).one_or_none()
     if riga is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     return riga
 
 
-def _codice_hash(codice):
+def hash_codice(codice):
     return hashlib.sha256(codice.encode("ascii")).hexdigest()
 
 
@@ -140,7 +140,7 @@ def prenota(dati):
     """Conferma i posti solo dopo il commit della prenotazione."""
     # Il vecchio campo visita_id indicava un appuntamento, oggi chiamato sessione.
     campo = "sessione_id" if "sessione_id" in dati else "visita_id"
-    visita_id = intero_positivo(dati.get(campo), campo)
+    sessione_id = intero_positivo(dati.get(campo), campo)
     if "sessione_id" in dati and "visita_id" in dati:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia un solo identificativo della sessione.")
     posti = intero_positivo(dati.get("posti"), "posti")
@@ -149,21 +149,21 @@ def prenota(dati):
     codice = secrets.token_urlsafe(16)
 
     try:
-        with scrittura_visite():
-            visita, occupati = visita_con_disponibilita(visita_id)
+        with transazione_scrittura():
+            sessione, occupati = sessione_con_disponibilita(sessione_id)
             adesso = ora_utc()
-            if visita.inizio_utc <= adesso:
+            if sessione.inizio_utc <= adesso:
                 raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
-            if posti > visita.capienza - occupati:
+            if posti > sessione.capienza - occupati:
                 raise ErroreApplicativo(
                     409, "posti_insufficienti", "I posti richiesti non sono più disponibili."
                 )
             db.session.add(Prenotazione(
-                sessione_id=visita_id,
+                sessione_id=sessione_id,
                 nome=nome,
                 email=email,
                 posti=posti,
-                codice_hash=_codice_hash(codice),
+                codice_hash=hash_codice(codice),
                 creata_il=adesso,
             ))
     except IntegrityError as errore:
@@ -173,7 +173,7 @@ def prenota(dati):
         raise ErroreApplicativo(
             503, "codice_indisponibile", "Impossibile assegnare un codice. Riprova tra poco."
         ) from errore
-    return {"codice": codice, campo: visita_id, "posti": posti}
+    return {"codice": codice, campo: sessione_id, "posti": posti}
 
 
 def annulla(dati):
@@ -183,11 +183,11 @@ def annulla(dati):
         raise ErroreApplicativo(400, "dati_non_validi", "Il codice deve avere 22 caratteri validi.")
     email = _email_normalizzata(dati)
 
-    with scrittura_visite():
+    with transazione_scrittura():
         query = (
             select(Prenotazione, Sessione.inizio_utc)
             .join(Sessione)
-            .where(Prenotazione.codice_hash == _codice_hash(codice), Prenotazione.email == email)
+            .where(Prenotazione.codice_hash == hash_codice(codice), Prenotazione.email == email)
         )
         riga = db.session.execute(query).one_or_none()
         if riga is None:
@@ -201,7 +201,7 @@ def annulla(dati):
         prenotazione.annullata_il = adesso
 
 
-def _interpreta_orario(dati):
+def interpreta_orario(dati):
     """Converte un orario di Roma in UTC, rifiutando salti e ripetizioni dell'ora."""
     valore = testo_obbligatorio(dati, "inizio_locale", 16)
     try:
@@ -226,7 +226,7 @@ def _interpreta_orario(dati):
     return validi[0].replace(tzinfo=None)
 
 
-def _campi_visita(dati, *, parziale):
+def _campi_appuntamento_legacy(dati, *, parziale):
     """Estrae i campi ammessi per la creazione o la modifica di una visita."""
     ammessi = {"titolo", "descrizione", "inizio_locale", "capienza"}
     if not dati or dati.keys() - ammessi:
@@ -238,16 +238,16 @@ def _campi_visita(dati, *, parziale):
     if "descrizione" in dati or not parziale:
         valori["descrizione"] = testo_obbligatorio(dati, "descrizione", 2000)
     if "inizio_locale" in dati or not parziale:
-        valori["inizio_utc"] = _interpreta_orario(dati)
+        valori["inizio_utc"] = interpreta_orario(dati)
     if "capienza" in dati or not parziale:
         valori["capienza"] = intero_positivo(dati.get("capienza"), "capienza")
     return valori
 
 
-def crea_visita(dati):
+def crea_appuntamento_legacy(dati):
     """Salva un appuntamento futuro e restituisce la sua disponibilità iniziale."""
-    valori = _campi_visita(dati, parziale=False)
-    with scrittura_visite():
+    valori = _campi_appuntamento_legacy(dati, parziale=False)
+    with transazione_scrittura():
         if valori["inizio_utc"] <= ora_utc():
             raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
         tipo = Visita(
@@ -257,14 +257,14 @@ def crea_visita(dati):
         sessione = Sessione(visita=tipo, inizio_utc=valori["inizio_utc"], capienza=valori["capienza"])
         db.session.add(sessione)
         db.session.flush()
-        return rappresenta_visita(sessione, occupati=0)
+        return rappresenta_appuntamento_legacy(sessione, occupati=0)
 
 
-def modifica_visita(visita_id, dati):
+def modifica_appuntamento_legacy(visita_id, dati):
     """Controlla lo stato e i posti già occupati prima di aggiornare la visita."""
-    valori = _campi_visita(dati, parziale=True)
-    with scrittura_visite():
-        visita, occupati = visita_con_disponibilita(visita_id)
+    valori = _campi_appuntamento_legacy(dati, parziale=True)
+    with transazione_scrittura():
+        visita, occupati = sessione_con_disponibilita(visita_id)
         verifica_modifica_sessione(visita, occupati, valori)
         campi_comuni = valori.keys() & {"titolo", "descrizione"}
         if campi_comuni:
@@ -274,16 +274,16 @@ def modifica_visita(visita_id, dati):
             for campo in campi_comuni:
                 setattr(visita.visita, campo, valori.pop(campo))
         aggiorna_sessione(visita, valori)
-        return rappresenta_visita(visita, occupati)
+        return rappresenta_appuntamento_legacy(visita, occupati)
 
 
-def elenco_prenotazioni(visita_id):
-    """Restituisce le prenotazioni attive e annullate per una visita."""
-    if db.session.get(Sessione, visita_id) is None:
+def elenco_prenotazioni(sessione_id):
+    """Restituisce le prenotazioni attive e annullate per una sessione."""
+    if db.session.get(Sessione, sessione_id) is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     query = (
         select(Prenotazione)
-        .where(Prenotazione.sessione_id == visita_id)
+        .where(Prenotazione.sessione_id == sessione_id)
         .order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
     )
     return [
@@ -335,15 +335,15 @@ def aggiorna_sessione(sessione, valori):
         setattr(sessione, campo, valore)
 
 
-def verifica_modifica_sessione(visita, occupati, valori):
+def verifica_modifica_sessione(sessione, occupati, valori):
     """Tutela lo storico e i posti già confermati durante una modifica."""
     adesso = ora_utc()
-    inizio = valori.get("inizio_utc", visita.inizio_utc)
-    if visita.inizio_utc <= adesso:
+    inizio = valori.get("inizio_utc", sessione.inizio_utc)
+    if sessione.inizio_utc <= adesso:
         raise ErroreApplicativo(409, "visita_iniziata", "Una visita già iniziata resta nello storico.")
     if inizio <= adesso:
         raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
-    if occupati and inizio != visita.inizio_utc:
+    if occupati and inizio != sessione.inizio_utc:
         raise ErroreApplicativo(409, "visita_prenotata", "Ci sono prenotazioni attive per questo orario.")
-    if valori.get("capienza", visita.capienza) < occupati:
+    if valori.get("capienza", sessione.capienza) < occupati:
         raise ErroreApplicativo(409, "capienza_insufficiente", "La capienza è inferiore ai posti già prenotati.")
