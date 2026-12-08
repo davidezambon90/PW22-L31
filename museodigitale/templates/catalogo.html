@@ -3,6 +3,13 @@
 {% macro euro(cent) -%}
   {{ '−' if cent < 0 else '' }}{{ '%d,%02d €'|format((cent|abs) // 100, (cent|abs) % 100) }}
 {%- endmacro %}
+{% macro contatore(codice, nome, iniziale, requisito='', massimo=10) %}
+  <div class="contatore">
+    <button type="button" class="bordo" data-passo="-1" aria-label="Diminuisci {{ nome }}" disabled>−</button>
+    <input id="{{ codice }}" name="{{ codice }}" type="number" min="0" max="{{ massimo }}" step="1" value="{{ iniziale }}" required{% if requisito %} aria-describedby="{{ requisito }}"{% endif %}>
+    <button type="button" class="bordo" data-passo="1" aria-label="Aumenta {{ nome }}" disabled>+</button>
+  </div>
+{% endmacro %}
 {% block script %}
   <script id="listino-iniziale" type="application/json">{{ listino|tojson }}</script>
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
@@ -140,7 +147,7 @@
             <h2 id="titolo-prenota" tabindex="-1"></h2>
           </div>
         </div>
-        <div class="griglia-prenotazione">
+        <form id="form-prenota" class="griglia-prenotazione" method="post">
           <div>
             <div class="campo"><label for="formula">Formula di visita</label><select id="formula" required></select></div>
             <div class="campo"><label for="giorno-visita">Giorno della visita</label><select id="giorno-visita" disabled></select></div>
@@ -154,45 +161,52 @@
               <label for="fascia-mostra">Fascia per la mostra</label><select id="fascia-mostra"></select>
               <small id="nota-mostra"></small>
             </div>
-          </div>
-          <div>
-            <form id="form-prenota" method="post" hidden>
-              <p id="riepilogo" class="nota"></p>
-              <fieldset class="selettore-tariffe" aria-describedby="limite-partecipanti">
-                <legend>Partecipanti per tariffa</legend>
-                <div class="quantita-tariffe">
-                  {% for categoria in listino.categorie %}
-                  <div class="campo">
-                    <label for="qty-{{ categoria.id }}">{{ categoria.etichetta }}</label>
-                    <input id="qty-{{ categoria.id }}" data-tariffa="{{ categoria.id }}" type="number" min="0" max="10" step="1" value="{{ 1 if loop.first else 0 }}" required>
-                  </div>
-                  {% endfor %}
-                </div>
-                <p id="limite-partecipanti" class="nota" aria-live="polite"></p>
-                <div id="campo-famiglia" class="opzione-famiglia">
-                  <label><input id="famiglia" name="famiglia" type="checkbox" aria-describedby="requisiti-famiglia"> Applica un biglietto famiglia</label>
-                  <small id="requisiti-famiglia">Includi nel gruppo due partecipanti interi e due junior. Il biglietto copre il loro ingresso.</small>
-                </div>
-              </fieldset>
-              <div class="campo" id="campo-audioguide" hidden>
-                <label for="audioguide">Audioguide</label><input id="audioguide" name="audioguide" type="number" min="0" max="1" value="0">
-                <small>Audioguida opzionale: <span id="prezzo-audioguida"></span> per dispositivo. Il dispositivo con cuffie viene consegnato alla biglietteria il giorno della visita.</small>
-              </div>
+            <div class="referente-prenota" id="referente-prenota" hidden>
               <div class="campo"><label for="nome">Nome e cognome del referente</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
               <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
-              <div class="conferma" id="preventivo" hidden>
-                <p id="servizi-preventivo"></p>
-                <ul id="righe-preventivo" class="dettaglio-tariffe" aria-label="Dettaglio delle tariffe"></ul>
-                <strong id="totale-preventivo"></strong>
+            </div>
+          </div>
+          <div id="biglietti-prenota" hidden>
+            <fieldset class="selettore-tariffe" aria-describedby="limite-partecipanti">
+              <legend>Biglietti</legend>
+              {% for categoria in listino.categorie %}
+              <div class="riga-biglietto" data-categoria="{{ categoria.id }}">
+                <div>
+                  <label for="qty-{{ categoria.id }}">{{ categoria.etichetta }} <strong>{{ euro(categoria.prezzo_cent) }}</strong></label>
+                  <small id="requisiti-{{ categoria.id }}">{{ categoria.requisiti }}</small>
+                </div>
+                {{ contatore('qty-' ~ categoria.id, categoria.etichetta, 1 if loop.first else 0, 'requisiti-' ~ categoria.id) }}
               </div>
-              <div class="azioni">
-                <button id="calcola-preventivo" type="button" class="bordo">Calcola riepilogo</button>
-                <button id="conferma-prenota" type="submit" disabled>Conferma prenotazione</button>
+              {% endfor %}
+              <div class="riga-biglietto" data-categoria="solo_mostra" hidden>
+                <label for="qty-mostra">Biglietto mostra <strong>{{ euro((listino.formule|selectattr('id','equalto','solo_mostra')|first).prezzo_persona_cent) }}</strong></label>
+                {{ contatore('qty-mostra', 'Biglietto mostra', 1) }}
               </div>
-            </form>
+              <p id="limite-partecipanti" class="nota" aria-live="polite"></p>
+              <p id="nota-supplementi" class="nota">Requisiti verificati in biglietteria. Guida e mostra abbinata prevedono supplementi anche per gli ingressi gratuiti.</p>
+              <div id="campo-famiglia" class="opzione-famiglia">
+                <label><input id="famiglia" name="famiglia" type="checkbox" aria-describedby="requisiti-famiglia"> Applica un biglietto famiglia · {{ euro(listino.famiglia.prezzo_cent) }}</label>
+                {% set singoli = listino.categorie|selectattr('id','in',['intero','junior'])|sum(attribute='prezzo_cent') * 2 %}
+                <small id="requisiti-famiglia">Due interi e due junior. Acquistati separatamente {{ euro(singoli) }}.
+                  {% if singoli > listino.famiglia.prezzo_cent %}Risparmio {{ euro(singoli - listino.famiglia.prezzo_cent) }}.{% endif %} Supplementi a parte.</small>
+              </div>
+            </fieldset>
+            <div class="riga-biglietto" id="campo-audioguide" hidden>
+              <label for="audioguide">Audioguide <span id="prezzo-audioguida"></span> <small>per dispositivo</small></label>
+              {{ contatore('audioguide', 'Audioguide', 0, massimo=1) }}
+            </div>
+            <div class="conferma" id="preventivo">
+              <div class="testa-preventivo"><strong>Riepilogo</strong><small id="stato-preventivo" role="status"></small></div>
+              <ul id="righe-preventivo" class="dettaglio-tariffe" aria-label="Dettaglio delle tariffe"></ul>
+              <div class="totale-prenota"><span>Da pagare in loco</span><strong id="totale-preventivo">—</strong></div>
+            </div>
             <p id="stato-prenota" class="esito" role="status" hidden></p>
-            <div id="conferma" class="conferma" hidden>
+            <button id="conferma-prenota" type="submit" disabled>Conferma prenotazione</button>
+          </div>
+        </form>
+        <div id="conferma" class="conferma" hidden>
               <strong>Riepilogo della prenotazione</strong>
+              <p id="messaggio-conferma" role="status"></p>
               <div id="dettaglio-conferma"></div>
               <ul id="righe-conferma" class="dettaglio-tariffe" aria-label="Tariffe confermate"></ul>
               <label for="codice-confermato">Codice di prenotazione</label>
@@ -202,8 +216,6 @@
               </div>
               <p id="esito-copia" class="esito" role="status" hidden></p>
               <p class="nota">Conserva il codice per annullare la prenotazione.</p>
-            </div>
-          </div>
         </div>
       </section>
       <noscript>Attiva JavaScript per consultare le visite e gestire le prenotazioni.</noscript>

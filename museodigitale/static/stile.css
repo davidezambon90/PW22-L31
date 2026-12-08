@@ -423,7 +423,6 @@ summary { cursor: pointer; }
 #orari-caffe summary { font-weight: 700; color: var(--verde-scuro); }
 
 .selettore-tariffe { padding: .8rem; border: 1px solid var(--bordo); border-radius: .45rem; }
-.quantita-tariffe { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
 .selettore-tariffe .nota { margin-top: .5rem; }
 .opzione-famiglia { margin-top: .6rem; }
 .opzione-famiglia label { display: flex; align-items: center; gap: .4rem; }
@@ -437,9 +436,38 @@ summary { cursor: pointer; }
 }
 @media (max-width: 640px) {
   .griglia-biglietteria, .mostre-secondarie { grid-template-columns: 1fr; }
-  .quantita-tariffe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .menu-pubblico { padding-inline: .5rem; font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pagina-pubblica .testata { transition: none; }
+}
+
+/* Nel modulo le scelte e il referente precedono biglietti e totale anche da tastiera. */
+#prenotazione { padding: clamp(.85rem, 1.2vw, 1.25rem); }
+#prenotazione .titolo-sezione { margin-bottom: .6rem; }
+#prenotazione h2 { font-size: clamp(1.45rem, 3vw, 2.15rem); }
+#form-prenota { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 1.3rem; }
+#form-prenota .campo + .campo, .referente-prenota { margin-top: .55rem; }
+#form-prenota :is(input, select) { min-height: 2.15rem; padding-block: .28rem; }
+#form-prenota .fasce { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+#form-prenota .selettore-tariffe { padding: .45rem .7rem; }
+.riga-biglietto { display: flex; align-items: center; justify-content: space-between; gap: .55rem; padding: .19rem 0; }
+.riga-biglietto + .riga-biglietto { border-top: 1px solid var(--bordo); }
+.riga-biglietto strong { white-space: nowrap; margin-left: .25rem; }
+.riga-biglietto small, .opzione-famiglia small { display: block; font-size: .79rem; line-height: 1.35; }
+.contatore { flex: none; display: grid; grid-template-columns: 2rem 2.55rem 2rem; gap: .2rem; }
+.contatore button { min-height: 2.15rem; padding: 0; }
+.contatore input { text-align: center; padding-inline: .12rem; appearance: textfield; }
+.contatore input::-webkit-inner-spin-button { appearance: none; }
+.opzione-famiglia { border-top: 1px solid var(--bordo); padding-top: .35rem; margin-top: .35rem; }
+#preventivo { padding: .55rem .7rem; min-height: 5.25rem; }
+.testa-preventivo, .totale-prenota, #prenotazione .dettaglio-tariffe li { display: flex; justify-content: space-between; gap: .45rem; }
+#prenotazione .dettaglio-tariffe { padding: 0; list-style: none; margin-block: .25rem; }
+#prenotazione .dettaglio-tariffe li span:last-child, .totale-prenota strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.totale-prenota { border-top: 1px solid var(--bordo); align-items: baseline; padding-top: .22rem; }
+.totale-prenota strong { font-size: 1.25rem; color: var(--verde-scuro); }
+#preventivo.in-attesa .dettaglio-tariffe { color: var(--attenuato); }
+#conferma-prenota { width: 100%; margin-top: .45rem; }
+@media (max-width: 760px) {
+  #form-prenota { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
 }

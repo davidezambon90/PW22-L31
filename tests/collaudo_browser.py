@@ -131,7 +131,7 @@ def _scegli_pacchetto(pagina, giorno, titolo_mostra):
     opzione = fascia.locator("option").filter(has_text=titolo_mostra)
     expect(opzione).to_have_count(1)
     fascia.select_option(opzione.get_attribute("value"))
-    expect(pagina.get_by_label("Audioguide", exact=True)).to_be_visible()
+    expect(pagina.locator("#audioguide")).to_be_visible()
 
 
 def _modifica_tariffa(pagina, nome, valore, atteso, cartella=None):
@@ -148,15 +148,50 @@ def _modifica_tariffa(pagina, nome, valore, atteso, cartella=None):
     expect(riga).to_contain_text(atteso)
 
 
+def _preventivo_obsoleto(pagina):
+    """Una risposta trattenuta arriva dopo quella del gruppo aggiornato."""
+    trattenute = []
+
+    def intercetta(route):
+        if route.request.post_data_json["quantita_tariffe"]["gratuito"] == 2:
+            trattenute.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    url = "**/api/preventivo"
+    pagina.route(url, intercetta)
+    try:
+        with pagina.expect_request(lambda richiesta: "/api/preventivo" in richiesta.url):
+            pagina.locator("#qty-gratuito").fill("2")
+        expect(pagina.locator("#stato-preventivo")).to_have_text("Aggiornamento…")
+        expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
+        expect(pagina.locator("#conferma-prenota")).to_be_disabled()
+        pagina.locator("#qty-gratuito").fill("3")
+        expect(pagina.locator("#totale-preventivo")).to_contain_text("95,00")
+        route, risposta = trattenute.pop()
+        with pagina.expect_response(lambda r: "/api/preventivo" in r.url) as obsoleta:
+            route.fulfill(response=risposta)
+        obsoleta.value.finished()
+        pagina.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expect(pagina.locator("#totale-preventivo")).to_contain_text("95,00")
+    finally:
+        pagina.unroute(url, intercetta)
+    pagina.locator("#qty-gratuito").fill("1")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
+
+
+
 def _prenota(pagina, admin, cartella):
     famiglia = pagina.get_by_role("checkbox", name="Applica un biglietto famiglia")
     expect(famiglia).to_be_disabled()
-    pagina.locator("#qty-intero").fill("2")
-    pagina.locator("#qty-junior").fill("2")
+    expect(pagina.get_by_role("button", name="Diminuisci Junior", exact=True)).to_be_disabled()
+    pagina.get_by_role("button", name="Aumenta Intero", exact=True).press("Enter")
+    pagina.get_by_role("button", name="Aumenta Junior", exact=True).click(click_count=2)
+    expect(pagina.locator("#qty-junior")).to_have_value("2")
     pagina.locator("#qty-studente").fill("1")
     pagina.locator("#qty-gratuito").fill("1")
     famiglia.check()
-    pagina.get_by_label("Audioguide", exact=True).fill("2")
+    pagina.locator("#audioguide").fill("2")
     pagina.get_by_label("Nome e cognome del referente").fill("Ada Demo Clin")
     pagina.locator("#email-prenota").fill("collaudo@example.com")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
@@ -168,8 +203,9 @@ def _prenota(pagina, admin, cartella):
     expect(pagina.locator("#stato-prenota")).to_contain_text("da 1 a 10 partecipanti")
     expect(pagina.get_by_label("Nome e cognome del referente")).to_have_value("Ada Demo Clin")
     pagina.locator("#qty-intero").fill("2")
+    famiglia.check()
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
-    _screenshot(pagina, cartella, "prenotazione", "#prenotazione")
+    _preventivo_obsoleto(pagina)
     _modifica_tariffa(admin, "Studente", "9", "9,00", cartella)
     try:
         conferma = pagina.get_by_role("button", name="Conferma prenotazione")
@@ -180,7 +216,7 @@ def _prenota(pagina, admin, cartella):
         if cartella is not None:
             pagina.locator("#preventivo").screenshot(path=cartella / "riepilogo-tariffe.png", scale="css")
         conferma.click()
-        expect(pagina.locator("#stato-prenota")).to_contain_text("Prenotazione confermata")
+        expect(pagina.locator("#messaggio-conferma")).to_contain_text("Prenotazione confermata")
         expect(pagina.locator("#dettaglio-conferma")).to_contain_text("83,00")
     finally:
         _modifica_tariffa(admin, "Studente", "7", "7,00")
@@ -508,7 +544,7 @@ def _scorri_touch(contesto, pagina):
     cdp.detach()
 
 
-def _viewports(browser, storage, base, giorno, mostra):
+def _viewports(browser, storage, base, giorno, mostra, cartella):
     """Verifica il modulo combinato, il login e le sezioni admin sui sei viewport."""
     for larghezza, altezza in VIEWPORT:
         opzioni = dict(viewport={"width": larghezza, "height": altezza}, locale="it-IT", reduced_motion="reduce")
@@ -529,6 +565,29 @@ def _viewports(browser, storage, base, giorno, mostra):
             _schede_per_giorno(pagina)
             expect(pagina.locator("#fascia-mostra option").filter(has_text=mostra)).to_contain_text("20 posti disponibili")
             _layout(pagina, [".barra", "#ricerca-giorno", "#form-prenota", "#fascia-mostra", "#form-annulla", "#form-informazioni"])
+            if larghezza in (1536, 390):
+                pagina.locator("#qty-intero").fill("2")
+                pagina.locator("#qty-junior").fill("2")
+                pagina.locator("#qty-gratuito").fill("1")
+                pagina.locator("#famiglia").check()
+                expect(pagina.locator("#totale-preventivo")).to_contain_text("63,00")
+                if cartella is not None:
+                    nome = "prenotazione" if larghezza == 1536 else "prenotazione-mobile"
+                    modulo = pagina.locator("#prenotazione")
+                    altezza_cattura = max(altezza, int(modulo.bounding_box()["height"]) + 140)
+                    pagina.set_viewport_size({"width": larghezza, "height": altezza_cattura})
+                    modulo.screenshot(path=cartella / f"{nome}.png", scale="css")
+                    pagina.set_viewport_size({"width": larghezza, "height": altezza})
+                pagina.locator("#qty-gratuito").fill("6")
+                expect(pagina.get_by_role("button", name="Aumenta Intero", exact=True)).to_be_disabled()
+                expect(pagina.locator("#audioguide")).to_have_attribute("max", "10")
+            if larghezza == 390:
+                pagina.locator("#elenco-giorno .visita-mostra").get_by_role("button", name=re.compile("Prenota")).first.click()
+                expect(pagina.locator('#biglietti-prenota [data-categoria]:visible')).to_have_count(1)
+                expect(pagina.locator('#biglietti-prenota [data-categoria]:visible')).to_contain_text("10,00")
+                expect(pagina.locator("#campo-famiglia")).to_be_hidden()
+                expect(pagina.locator("#campo-audioguide")).to_be_hidden()
+                expect(pagina.locator("#totale-preventivo")).to_contain_text("10,00")
             pagina.goto(base + "/admin/login")
             _layout(pagina, ["#form-login", "#password"])
         with browser.new_context(**opzioni, storage_state=storage) as contesto:
@@ -604,7 +663,7 @@ def collauda(base, utente, password, chromium, cartella):
         _panorama(admin, giorno)
         expect(admin.locator("#totale_previsto_cent")).to_contain_text("0,00")
         _registro(admin, giorno, "annullata")
-        _viewports(browser, admin.context.storage_state(), base, giorno, mostra)
+        _viewports(browser, admin.context.storage_state(), base, giorno, mostra, cartella)
         admin.get_by_role("button", name="Esci", exact=True).click()
         expect(admin).to_have_url(base + "/admin/login")
         assert not errori, errori

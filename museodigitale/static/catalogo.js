@@ -9,7 +9,8 @@ const form = el("form-prenota");
 const giorno = el("giorno-visita");
 const formula = el("formula");
 const mostra = el("fascia-mostra");
-const campiTariffa = [...form.querySelectorAll("[data-tariffa]")];
+const biglietti = el("biglietti-prenota");
+const campiTariffa = [...form.querySelectorAll("[data-categoria] input")];
 const famiglia = form.elements.famiglia;
 const audioguide = form.elements.audioguide;
 const aggiornaCarosello = collegaCarosello(
@@ -187,7 +188,8 @@ async function scegliVisita(elemento, accesso = null) {
   el("scelta-sessione").hidden = true;
   el("altre-sessioni").hidden = true;
   el("campo-mostra").hidden = true;
-  form.hidden = true;
+  mostraDatiPrenotazione(false);
+  azzeraPreventivo();
   invalidaQuote();
   mostraEsito(el("stato-sessioni"), "");
   mostraEsito(el("stato-prenota"), "");
@@ -234,7 +236,8 @@ async function caricaFasce(pagina = 1, prescelta) {
     el("scelta-sessione").hidden = true;
     el("altre-sessioni").hidden = true;
     el("campo-mostra").hidden = true;
-    form.hidden = true;
+    mostraDatiPrenotazione(false);
+    azzeraPreventivo();
     invalidaQuote();
   }
   if (!giorno.value) {
@@ -268,9 +271,14 @@ function selezionaSessione(sessione) {
   aggiornaFormula();
 }
 
+function categoriaCampo(campo) {
+  const categoria = campo.closest("[data-categoria]").dataset.categoria;
+  return categoria === "solo_mostra" ? "intero" : categoria;
+}
+
 function quantitaTariffe() {
   return Object.fromEntries(campiTariffa.filter((campo) => !campo.disabled)
-    .map((campo) => [campo.dataset.tariffa, campo.valueAsNumber]));
+    .map((campo) => [categoriaCampo(campo), campo.valueAsNumber]));
 }
 
 function postiDisponibili() {
@@ -278,36 +286,69 @@ function postiDisponibili() {
   return Math.min(10, sessioneScelta.disponibilita, Number(fasciaAbbinata?.dataset.posti || 10));
 }
 
+function mostraDatiPrenotazione(visibili) {
+  biglietti.hidden = !visibili;
+  el("referente-prenota").hidden = !visibili;
+  form.elements.nome.disabled = !visibili;
+  form.elements.email.disabled = !visibili;
+}
+
+function aggiornaContatore(campo, massimo) {
+  const valore = campo.valueAsNumber || 0;
+  campo.max = massimo;
+  campo.parentElement.querySelector('[data-passo="-1"]').disabled = campo.disabled || valore <= 0;
+  campo.parentElement.querySelector('[data-passo="1"]').disabled = campo.disabled || valore >= massimo;
+}
+
 function aggiornaPartecipanti() {
   const soloMostra = visitaScelta.modalita === "mostra";
   for (const campo of campiTariffa) {
-    campo.disabled = soloMostra && campo.dataset.tariffa !== "intero";
-    campo.parentElement.hidden = campo.disabled;
+    const riga = campo.closest("[data-categoria]");
+    campo.disabled = soloMostra !== (riga.dataset.categoria === "solo_mostra");
+    riga.hidden = campo.disabled;
   }
-  el("qty-intero").labels[0].textContent = soloMostra ? "Biglietto mostra" : "Intero";
   const quantita = quantitaTariffe();
   const posti = Object.values(quantita).reduce((somma, numero) => somma + (numero || 0), 0);
-  famiglia.disabled = soloMostra || !(quantita.intero >= listino.famiglia.intero && quantita.junior >= listino.famiglia.junior);
+  const disponibilita = postiDisponibili();
+  for (const campo of campiTariffa) {
+    const altri = posti - (campo.valueAsNumber || 0);
+    aggiornaContatore(campo, Math.max(0, disponibilita - altri));
+  }
+  famiglia.disabled = soloMostra || posti > disponibilita
+    || !(quantita.intero >= listino.famiglia.intero && quantita.junior >= listino.famiglia.junior);
   if (famiglia.disabled) famiglia.checked = false;
   el("campo-famiglia").hidden = soloMostra;
-  el("limite-partecipanti").textContent = posti + " partecipanti selezionati · fino a " + postiDisponibili() + " posti";
-  audioguide.max = Math.min(Math.max(0, posti), 10);
-  if (Number(audioguide.value) > Number(audioguide.max)) audioguide.value = audioguide.max;
+  el("nota-supplementi").hidden = soloMostra;
+  el("limite-partecipanti").textContent = posti + " partecipanti · fino a " + disponibilita + " posti";
+  const massimoAudio = Math.max(0, Math.min(posti, disponibilita));
+  if (audioguide.valueAsNumber > massimoAudio) audioguide.value = massimoAudio;
+  aggiornaContatore(audioguide, massimoAudio);
 }
 
 function invalidaQuote() {
   ++versioneQuote;
   clearTimeout(attesaPreventivo);
   quote = null;
-  el("preventivo").hidden = true;
   el("conferma-prenota").disabled = true;
 }
 
-/** Attende che l’utente finisca di cambiare il gruppo, poi aggiorna gli importi dal server. */
+function azzeraPreventivo() {
+  el("righe-preventivo").replaceChildren();
+  el("totale-preventivo").textContent = "—";
+  statoPreventivo("");
+}
+
+function statoPreventivo(testo, inAttesa = false) {
+  el("stato-preventivo").textContent = testo;
+  el("preventivo").classList.toggle("in-attesa", inAttesa);
+}
+
+/** Conserva lo spazio del riepilogo durante l’attesa. Solo il nuovo preventivo abilita la conferma. */
 function aggiornaPreventivo() {
   invalidaQuote();
-  if (form.hidden || !sessioneScelta) return;
+  if (biglietti.hidden || !sessioneScelta) return;
   aggiornaPartecipanti();
+  statoPreventivo("Aggiornamento…", true);
   attesaPreventivo = setTimeout(calcola, 300);
 }
 
@@ -320,8 +361,8 @@ async function aggiornaFormula() {
   mostra.replaceChildren(new Option("Seleziona una fascia", ""));
   el("campo-mostra").hidden = !policy.combinata;
   el("campo-audioguide").hidden = !policy.audioguide;
-  form.hidden = policy.combinata;
-  el("riepilogo").textContent = formatoData.format(new Date(sessioneScelta.inizio_utc));
+  audioguide.disabled = !policy.audioguide;
+  mostraDatiPrenotazione(!policy.combinata);
   if (!policy.combinata) {
     aggiornaPreventivo();
     return;
@@ -355,7 +396,7 @@ async function aggiornaFormula() {
 
 function selezionaMostra() {
   invalidaQuote();
-  form.hidden = !mostra.value;
+  mostraDatiPrenotazione(Boolean(mostra.value));
   aggiornaPreventivo();
 }
 
@@ -379,20 +420,26 @@ function descriviRiepilogo(dati) {
 function mostraTariffe(destinazione, righe) {
   destinazione.replaceChildren(...righe.map((riga) => {
     const elemento = document.createElement("li");
-    elemento.textContent = riga.etichetta + " · " + riga.quantita + " × " + euro(riga.prezzo_unitario_cent);
+    const nome = document.createElement("span");
+    nome.textContent = riga.etichetta;
+    const prezzo = document.createElement("span");
+    prezzo.textContent = riga.quantita + " × " + euro(riga.prezzo_unitario_cent);
+    elemento.append(nome, prezzo);
     return elemento;
   }));
 }
 
 async function calcola() {
-  if (!sessioneScelta || form.hidden) return;
+  if (!sessioneScelta || biglietti.hidden) return;
   invalidaQuote();
   const versione = versioneQuote;
+  statoPreventivo("Aggiornamento…", true);
   const dati = datiPreventivo();
   const posti = Object.values(dati.quantita_tariffe).reduce((somma, numero) => somma + numero, 0);
   if (!Number.isInteger(posti) || posti < 1 || posti > postiDisponibili()
       || campiTariffa.some((campo) => !campo.validity.valid)
       || (!el("campo-audioguide").hidden && !audioguide.validity.valid)) {
+    azzeraPreventivo();
     mostraEsito(el("stato-prenota"), "Indica quantità intere da 1 a " + postiDisponibili() + " partecipanti e verifica le audioguide.", true);
     return;
   }
@@ -401,13 +448,15 @@ async function calcola() {
     const risposta = await richiesta("/api/preventivo", { metodo: "POST", dati });
     if (versione !== versioneQuote) return;
     quote = { ...dati, totale_cent: risposta.totale_cent, riferimento_preventivo: risposta.riferimento_preventivo };
-    el("servizi-preventivo").textContent = descriviRiepilogo(risposta).join(" · ");
     mostraTariffe(el("righe-preventivo"), risposta.dettaglio_tariffe);
-    el("totale-preventivo").textContent = "Totale da pagare in loco " + euro(risposta.totale_cent);
-    el("preventivo").hidden = false;
+    el("totale-preventivo").textContent = euro(risposta.totale_cent);
+    statoPreventivo("");
     el("conferma-prenota").disabled = prenotazioneInCorso;
   } catch (errore) {
-    if (versione === versioneQuote) mostraEsito(el("stato-prenota"), messaggio(errore), true);
+    if (versione === versioneQuote) {
+      azzeraPreventivo();
+      mostraEsito(el("stato-prenota"), messaggio(errore), true);
+    }
   }
 }
 
@@ -429,9 +478,14 @@ async function prenota(evento) {
     }));
     mostraTariffe(el("righe-conferma"), risposta.dettaglio_tariffe);
     el("conferma").hidden = false;
-    mostraEsito(el("stato-prenota"), risposta.messaggio_pagamento);
+    el("messaggio-conferma").textContent = risposta.messaggio_pagamento;
+    const giornoConfermato = giorno.value;
+    const formulaConfermata = formula.value;
     form.reset();
+    giorno.value = giornoConfermato;
+    formula.value = formulaConfermata;
     await caricaFasce();
+    el("codice-confermato").focus();
   } catch (errore) {
     mostraEsito(el("stato-prenota"), messaggio(errore), true);
     if (errore.codice === "totale_modificato") {
@@ -492,7 +546,16 @@ for (const campo of campiTariffa) campo.addEventListener("input", aggiornaPreven
 famiglia.addEventListener("change", aggiornaPreventivo);
 audioguide.addEventListener("input", aggiornaPreventivo);
 el("altre-sessioni").addEventListener("click", () => caricaFasce(paginaFasce + 1));
-el("calcola-preventivo").addEventListener("click", calcola);
+for (const pulsante of form.querySelectorAll("[data-passo]")) {
+  pulsante.addEventListener("click", () => {
+    const campo = pulsante.parentElement.querySelector("input");
+    const prossimo = (campo.valueAsNumber || 0) + Number(pulsante.dataset.passo);
+    if (prossimo < 0 || prossimo > Number(campo.max) || campo.disabled) return;
+    campo.value = prossimo;
+    if (prossimo === 0 || prossimo === Number(campo.max)) campo.focus();
+    aggiornaPreventivo();
+  });
+}
 form.addEventListener("submit", prenota);
 el("form-annulla").addEventListener("submit", annulla);
 el("copia-codice").addEventListener("click", async () => {
