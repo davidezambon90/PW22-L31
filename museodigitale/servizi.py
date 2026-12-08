@@ -123,20 +123,16 @@ def aggiorna_prezzo(codice, dati):
     prezzo = dati.get("prezzo_cent")
     if dati.keys() != {"prezzo_cent"} or type(prezzo) is not int or abs(prezzo) > MASSIMO_PREZZO_CENT:
         raise ErroreApplicativo(400, "importo_non_valido", "Indica un importo valido in centesimi interi.")
-    if (codice == "sconto_pacchetto" and prezzo > 0) or (codice != "sconto_pacchetto" and prezzo < 0):
-        raise ErroreApplicativo(400, "importo_non_valido", "Lo sconto deve essere pari a zero o negativo. Gli altri importi sono non negativi.")
-    if codice in TARIFFE_GRATUITE and prezzo != 0:
-        raise ErroreApplicativo(400, "importo_non_valido", "La tariffa gratuita deve restare pari a zero.")
-
     with transazione_scrittura():
         voci = voci_correnti()
         if codice not in voci:
             raise ErroreApplicativo(404, "tariffa_inesistente", "Voce del listino non trovata.")
+        if prezzo < 0:
+            raise ErroreApplicativo(400, "importo_non_valido", "L’importo deve essere non negativo.")
+        if codice in TARIFFE_GRATUITE and prezzo != 0:
+            raise ErroreApplicativo(400, "importo_non_valido", "La tariffa gratuita deve restare pari a zero.")
         voce = voci[codice]
         voce.prezzo_cent = prezzo
-        # Anche un ingresso gratuito deve avere un totale non negativo.
-        if sum(voci[c].prezzo_cent for c in FORMULE["guidato_mostra"][3]) < 0:
-            raise ErroreApplicativo(400, "sconto_non_valido", "Lo sconto non può superare i supplementi del pacchetto.")
         return voce_amministrativa(voce)
 
 

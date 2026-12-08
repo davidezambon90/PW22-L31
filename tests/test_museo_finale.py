@@ -135,7 +135,7 @@ def test_mostre_periodi_inclusivi(admin_client, ora_fissa):
 @pytest.mark.parametrize(("modo", "formula", "audio", "totale"), [
     ("autonoma", "museo_autonomo", 0, 2400), ("autonoma", "museo_autonomo", 2, 2800),
     ("guidata", "museo_guidato", 0, 3000), ("mostra", "solo_mostra", 0, 2000),
-    ("autonoma", "autonomo_mostra", 2, 4200), ("guidata", "guidato_mostra", 0, 4300),
+    ("autonoma", "autonomo_mostra", 2, 4200), ("guidata", "guidato_mostra", 0, 4400),
 ])
 def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, totale):
     dati = dati_prenota(accessi[modo]["id"], formula=formula, audioguide=audio)
@@ -241,8 +241,8 @@ def test_gratuita_supplementi_e_posti(client, accessi):
     dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra", sessione_mostra_id=accessi["mostra"]["id"],
                        posti=4, quantita_tariffe={"gratuito": 4})
     esito = client.post("/api/prenotazioni", json=dati)
-    assert esito.status_code == 201 and esito.json["totale_cent"] == 3300
-    assert [r["prezzo_unitario_cent"] for r in esito.json["dettaglio_tariffe"]] == [0, 600, 700, -100]
+    assert esito.status_code == 201 and esito.json["totale_cent"] == 3400
+    assert [r["prezzo_unitario_cent"] for r in esito.json["dettaglio_tariffe"]] == [0, 600, 700]
     assert client.post("/api/prenotazioni", json=dati).json["errore"]["codice"] == "posti_insufficienti"
 
 
@@ -306,13 +306,13 @@ def test_pacchetto_aggiornato_stesso_totale_richiede_riconferma(admin_client, ac
     prima = client.post("/api/preventivo", json=dati).json
     assert client.patch("/api/admin/tariffe/guida", json={"prezzo_cent": 700}, headers=headers).status_code == 200
     nuovo = client.post("/api/preventivo", json=dati).json
-    assert nuovo["totale_cent"] == 4400
-    assert client.patch("/api/admin/tariffe/sconto_pacchetto", json={"prezzo_cent": -200}, headers=headers).status_code == 200
+    assert nuovo["totale_cent"] == 4500
+    assert client.patch("/api/admin/tariffe/mostra_abbinata", json={"prezzo_cent": 650}, headers=headers).status_code == 200
     dati["totale_cent"] = prima["totale_cent"]
     dati["riferimento_preventivo"] = prima["riferimento_preventivo"]
     assert client.post("/api/prenotazioni", json=dati).status_code == 409
     altro = client.post("/api/preventivo", json=dati).json
-    assert altro["totale_cent"] == prima["totale_cent"] == 4300
+    assert altro["totale_cent"] == prima["totale_cent"] == 4400
     dati["riferimento_preventivo"] = altro["riferimento_preventivo"]
     assert client.post("/api/prenotazioni", json=dati).status_code == 201
 
@@ -436,3 +436,51 @@ def test_calendario_usa_giorno_di_roma_ed_esclude_passate(app, client, ora_fissa
         futura_id = futura.id
     assert client.get(base + "/date?prenotabili=1").json == ["2035-06-02"]
     assert [s["id"] for s in client.get(base + "/sessioni?prenotabili=1&data=2035-06-02").json["elementi"]] == [futura_id]
+
+@pytest.mark.parametrize(("biglietti", "posti", "totale"), [
+    ({"intero": 1}, 1, 2500), ({"famiglia": 1}, 4, 6200), ({"famiglia": 2}, 8, 11800),
+])
+def test_guidata_con_mostra_senza_sconto(app, client, accessi, biglietti, posti, totale):
+    with app.app_context():
+        db.session.get(Sessione, accessi["mostra"]["id"]).capienza = 10
+        db.session.commit()
+    dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra",
+                       sessione_mostra_id=accessi["mostra"]["id"], posti=posti, quantita_tariffe=biglietti)
+    preventivo = client.post("/api/preventivo", json=dati).json
+    assert preventivo["totale_cent"] == totale
+    esito = client.post("/api/prenotazioni", json={
+        **dati, "totale_cent": totale, "riferimento_preventivo": preventivo["riferimento_preventivo"],
+    })
+    assert esito.status_code == 201 and esito.json["totale_cent"] == totale
+    assert [(r["codice"], r["quantita"]) for r in esito.json["dettaglio_tariffe"]][1:] == [
+        ("guida", 1), ("mostra_abbinata", posti),
+    ]
+
+
+def test_aggiornamento_listino_conserva_sconto_storico(app, admin_client, accessi):
+    from museodigitale.modelli import RigaTariffaria
+
+    client, headers = admin_client
+    dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra", sessione_mostra_id=accessi["mostra"]["id"])
+    assert client.post("/api/prenotazioni", json=dati).status_code == 201
+    with app.app_context():
+        ordine = db.session.scalar(select(Prenotazione))
+        ordine.totale_cent -= 200
+        ordine.righe_tariffarie.append(RigaTariffaria(
+            posizione=4, codice="sconto_pacchetto", etichetta="Sconto storico", quantita=2, prezzo_unitario_cent=-100,
+        ))
+        db.session.add(VoceListino(codice="sconto_pacchetto", descrizione="Vecchio sconto", prezzo_cent=-100))
+        db.session.get(VoceListino, "guida").prezzo_cent = 820
+        db.session.commit()
+        storico = (ordine.totale_cent, [r.rappresenta() for r in ordine.righe_tariffarie])
+    runner = app.test_cli_runner()
+    for _ in range(2):
+        assert runner.invoke(args=["init-db"]).exit_code == 0
+    assert "0 incongruenze" in runner.invoke(args=["verifica-dati"]).output
+    with app.app_context():
+        ordine = db.session.scalar(select(Prenotazione))
+        assert (ordine.totale_cent, [r.rappresenta() for r in ordine.righe_tariffarie]) == storico
+        assert db.session.get(VoceListino, "sconto_pacchetto") is None
+        assert db.session.get(VoceListino, "guida").prezzo_cent == 820
+    assert client.patch("/api/admin/tariffe/sconto_pacchetto", json={"prezzo_cent": -100}, headers=headers).status_code == 404
+    assert client.post("/api/preventivo", json=dati).json["totale_cent"] == 4620

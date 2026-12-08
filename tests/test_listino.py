@@ -25,7 +25,7 @@ def test_listino_persistente_e_protetto(app, client, admin_client):
     assert client.patch(f"{API}/intero", json={"prezzo_cent": 1400}).status_code == 403
     attesi = {
         "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "bambini": 0, "gratuito": 0, "famiglia": 2800,
-        "solo_mostra": 1000, "guida": 600, "mostra_abbinata": 700, "sconto_pacchetto": -100, "audioguida": 200,
+        "solo_mostra": 1000, "guida": 600, "mostra_abbinata": 700, "audioguida": 200,
     }
     assert {v["codice"]: v["prezzo_cent"] for v in client.get(API).json} == attesi
     assert modifica(admin_client, "intero", 1400).status_code == 200
@@ -36,18 +36,20 @@ def test_listino_persistente_e_protetto(app, client, admin_client):
 
 @pytest.mark.parametrize(("codice", "prezzo", "atteso"), [
     ("intero", -1, 400), ("intero", True, 400), ("intero", 10.5, 400), ("intero", "100", 400),
-    ("intero", 2**63, 400), ("sconto_pacchetto", 1, 400), ("sconto_pacchetto", -1301, 400),
+    ("intero", 2**63, 400), ("sconto_pacchetto", 1, 404), ("mostra_abbinata", -1, 400),
     ("gratuito", 1, 400), ("bambini", 1, 400), ("inesistente", 100, 404),
 ])
 def test_validazione_listino(admin_client, codice, prezzo, atteso):
     assert modifica(admin_client, codice, prezzo).status_code == atteso
 
 
-def test_sconto_compatibile_anche_se_cambia_il_supplemento(admin_client):
-    assert modifica(admin_client, "sconto_pacchetto", -1300).status_code == 200
-    assert modifica(admin_client, "guida", 599).status_code == 400
+def test_supplementi_personalizzabili_indipendentemente(admin_client):
+    assert modifica(admin_client, "guida", 0).status_code == 200
+    assert modifica(admin_client, "mostra_abbinata", 0).status_code == 200
     client, _ = admin_client
-    assert next(v for v in client.get(API).json if v["codice"] == "guida")["prezzo_cent"] == 600
+    listino = client.get("/api/listino").json
+    assert {v["id"]: v["prezzo_cent"] for v in listino["supplementi"]} == {"guida": 0, "mostra_abbinata": 0}
+    assert listino["prezzo_audioguida_cent"] == 200
 
 
 def test_preventivo_storico_e_aggiornamento_concorrente(app, admin_client, crea_visita):

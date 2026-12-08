@@ -3,7 +3,7 @@
 from hashlib import sha256
 from json import dumps
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from .modelli import VoceListino, db
@@ -21,15 +21,16 @@ FAMIGLIA = {"etichetta": CATEGORIE["famiglia"], "intero": 2, "junior": 2}
 PERSONE_PER_BIGLIETTO = {"famiglia": FAMIGLIA["intero"] + FAMIGLIA["junior"]}
 TARIFFE_GRATUITE = {"bambini", "gratuito"}
 REQUISITI_GRATUITA = "Persone con disabilità e un accompagnatore avente diritto, membri ICOM"
-SUPPLEMENTI = ("guida", "mostra_abbinata", "sconto_pacchetto")
-PER_PRENOTAZIONE = {"guida", "sconto_pacchetto"}
+SUPPLEMENTI = ("guida", "mostra_abbinata")
+PER_PRENOTAZIONE = {"guida"}
+SCONTO_STORICO = "sconto_pacchetto"
 
 FORMULE = {
     "museo_autonomo": ("Museo – visita autonoma", "autonoma", False, ()),
     "museo_guidato": ("Museo – visita guidata", "guidata", False, ("guida",)),
     "solo_mostra": ("Solo mostra temporanea", "mostra", False, ()),
     "autonomo_mostra": ("Museo autonomo + mostra temporanea", "autonoma", True, ("mostra_abbinata",)),
-    "guidato_mostra": ("Museo guidato + mostra temporanea", "guidata", True, ("guida", "mostra_abbinata", "sconto_pacchetto")),
+    "guidato_mostra": ("Museo guidato + mostra temporanea", "guidata", True, ("guida", "mostra_abbinata")),
 }
 FORMULA_BASE = {"autonoma": "museo_autonomo", "guidata": "museo_guidato", "mostra": "solo_mostra"}
 
@@ -47,7 +48,6 @@ def inizializza_listino(connessione):
         ("solo_mostra", "Ingresso alla sola mostra temporanea", 1000),
         ("guida", "Supplemento visita guidata", 600),
         ("mostra_abbinata", "Supplemento mostra abbinata", 700),
-        ("sconto_pacchetto", "Sconto pacchetto guidata + mostra", -100),
         ("audioguida", "Audioguida fisica", 200),
     )
     istruzione = insert(VoceListino).on_conflict_do_nothing(index_elements=["codice"])
@@ -55,6 +55,9 @@ def inizializza_listino(connessione):
         {"codice": codice, "descrizione": descrizione, "prezzo_cent": prezzo}
         for codice, descrizione, prezzo in voci_iniziali
     ])
+
+    # Ritira lo sconto dal listino corrente: le righe storiche sono indipendenti.
+    connessione.execute(delete(VoceListino).where(VoceListino.codice == SCONTO_STORICO))
 
     # Aggiorna solo la dicitura iniziale del vecchio listino. Le righe storiche restano intatte.
     connessione.execute(update(VoceListino).where(

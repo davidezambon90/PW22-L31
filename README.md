@@ -26,6 +26,19 @@ Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file
 
 `crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. `seed-demo` è facoltativo e va eseguito manualmente sull’istanza dimostrativa. Il catalogo nuovo parte vuoto.
 
+### Aggiornamento del listino
+
+Dalla stessa cartella Compose, con Docker Desktop avviato, mantieni il volume esistente e la stessa `SECRET_KEY`.
+
+```powershell
+git switch develop/museodigitale
+git pull --ff-only origin develop/museodigitale
+docker compose up -d --build
+docker compose exec app flask --app museodigitale verifica-dati
+```
+
+All’avvio `init-db` elimina dal listino corrente lo sconto guidata + mostra. Gli altri prezzi personalizzati e le prenotazioni già registrate, comprese le righe storiche negative, vengono conservati. Puoi rieseguire l’aggiornamento sullo stesso volume. Nell’avvio diretto con Flask esegui `flask --app museodigitale init-db` prima di riavviare.
+
 ### Aggiornamento da `f9fb50a`
 
 Dopo aver aggiornato il branch, avvia Docker Desktop e mantieni lo stesso progetto Compose, volume e `SECRET_KEY`.
@@ -80,9 +93,9 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 ## Dimostrazione
 
 - In **Visite e mostre** trovi le tab Visita libera, Visite guidate e Mostre temporanee. **Cerca per giorno** mostra gli appuntamenti in ordine cronologico. La mostra in corso precede le future. In sua assenza viene messa in evidenza la prossima. Nell’archivio restano visibili descrizione e periodo.
-- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria. Seleziona direttamente uno o due biglietti Famiglia 2+2. Ognuno occupa quattro posti. Bambini da 0 a 5 anni e altre gratuità hanno voci distinte. Per bambini e junior il modulo chiede di confermare l’accompagnamento quando il gruppo non include un pacchetto famiglia. Guida e sconto combinato sono per prenotazione, la mostra abbinata è per persona e l’audioguida per dispositivo. I contatori mostrano i prezzi e i requisiti del listino. Il calendario usa il fuso Europe/Rome e abilita i giorni con fasce compatibili e posti liberi. Il preventivo si aggiorna automaticamente nel riepilogo La tua visita, a lato su desktop e sotto i dati del referente su mobile. Si paga in loco.
+- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria. Seleziona direttamente uno o due biglietti Famiglia 2+2. Ognuno occupa quattro posti. Bambini da 0 a 5 anni e altre gratuità hanno voci distinte. Per bambini e junior il modulo chiede di confermare l’accompagnamento quando il gruppo non include un pacchetto famiglia. La guida si aggiunge una volta per prenotazione, la mostra abbinata per partecipante e l’audioguida per dispositivo. Con il listino iniziale, museo guidato + mostra costa 25 € per un adulto, 62 € per una famiglia e 118 € per due famiglie. I contatori mostrano i prezzi e i requisiti del listino. Il calendario usa il fuso Europe/Rome e abilita i giorni con fasce compatibili e posti liberi. Il preventivo si aggiorna automaticamente nel riepilogo La tua visita, a lato su desktop e sotto i dati del referente su mobile. Si paga in loco.
 - Il selettore del modulo propone tutte e cinque le formule. Partendo da una mostra puoi trovare le visite al museo che la precedono e conservare la fascia della mostra scelta quando è compatibile.
-- In **Tariffe**, scegli una voce da modificare e salva l’importo in euro. Bambini e Gratuità restano a zero e lo sconto di pacchetto può compensare al massimo i suoi supplementi. Un prezzo applicato a un ordine confermato resta nello storico. Se un preventivo aperto cambia, il sito presenta il nuovo calcolo e chiede una nuova conferma.
+- In **Tariffe**, scegli una voce da modificare e salva l’importo in euro. Bambini e Gratuità restano a zero. Un prezzo applicato a un ordine confermato resta nello storico. Se un preventivo aperto cambia, il sito presenta il nuovo calcolo e chiede una nuova conferma.
 - In **Panoramica**, seleziona il periodo delle sessioni, la tipologia o la categoria. Nel registro **Prenotazioni**, cerca un referente per nome o email. I pacchetti sono conteggiati una volta per persone e importo.
 - In **Programmazione**, controlla prima l’anteprima di date, orari e conflitti, poi conferma. In **Orari del museo**, imposta i sette giorni e controlla le sessioni già programmate da verificare.
 - La configurazione iniziale prevede lunedì chiuso, martedì–venerdì 09:30–18:00 e fine settimana 10:00–19:00. La homepage legge gli orari salvati e il modulo informazioni registra i messaggi nel gestionale. Usa dati fittizi.

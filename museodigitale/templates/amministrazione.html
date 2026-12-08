@@ -299,8 +299,8 @@
           <form id="form-tariffa" hidden>
             <div class="campo">
               <label for="importo-tariffa">Importo in euro</label>
-              <input id="importo-tariffa" name="importo" type="number" step="0.01" required aria-describedby="istruzioni-importo">
-              <small id="istruzioni-importo"></small>
+              <input id="importo-tariffa" name="importo" type="number" min="0" step="0.01" required aria-describedby="istruzioni-importo">
+              <small id="istruzioni-importo">Puoi indicare fino a due decimali.</small>
             </div>
             <div class="azioni">
               <button type="submit">Salva importo</button>

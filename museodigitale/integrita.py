@@ -65,6 +65,12 @@ def _verifica_righe(ordine):
     ingressi = {"solo_mostra"} if modalita == "mostra" else tariffe.CATEGORIE.keys()
     quantita = {codice: riga.quantita for codice, riga in per_codice.items() if codice in ingressi}
     ammessi = set(ingressi) | set(supplementi) | ({"audioguida"} if modalita == "autonoma" else set())
+    # Il vecchio sconto è facoltativo nello storico e appartiene soltanto alla formula guidata + mostra.
+    if ordine.formula == "guidato_mostra" and tariffe.SCONTO_STORICO in per_codice:
+        ammessi.add(tariffe.SCONTO_STORICO)
+        sconto = per_codice[tariffe.SCONTO_STORICO]
+        if sconto.quantita not in {1, ordine.posti} or sconto.prezzo_unitario_cent > 0:
+            problemi.append("riga dello sconto storico incoerente")
     if per_codice.keys() - ammessi or tariffe.persone_totali(quantita) != ordine.posti:
         problemi.append("voci di ingresso o conteggio partecipanti incoerenti")
     if any(per_codice[c].prezzo_unitario_cent != 0 for c in tariffe.TARIFFE_GRATUITE & per_codice.keys()):
@@ -73,8 +79,7 @@ def _verifica_righe(ordine):
         riga = per_codice.get(codice)
         attese = {ordine.posti}
         if codice in tariffe.PER_PRENOTAZIONE:
-            # Le righe non registrano la versione tariffaria. La vecchia guida e lo
-            # sconto potevano essere per persona, mentre oggi sono per prenotazione.
+            # Le righe non registrano la versione tariffaria: la vecchia guida era per persona.
             attese = {1, ordine.posti}
         if riga is None or riga.quantita not in attese:
             problemi.append(f"quantità incoerente per {codice}")

@@ -21,11 +21,7 @@ export function collegaTariffe(scrivi, gestisciErrore) {
     el("descrizione-tariffa").textContent = voce ? voce.descrizione + " · Per " + voce.unita : "Scegli una voce dall’elenco.";
     mostraEsito(esito, "");
     if (!voce) return;
-    const sconto = voce.codice === "sconto_pacchetto";
-    importo.min = sconto ? "" : "0";
-    importo.max = sconto ? "0" : "";
     importo.value = (voce.prezzo_cent / 100).toFixed(2);
-    el("istruzioni-importo").textContent = sconto ? "Indica lo sconto con segno meno." : "Puoi indicare fino a due decimali.";
     portaAlCampo(importo);
   }
 

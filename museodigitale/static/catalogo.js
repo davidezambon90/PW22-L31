@@ -584,7 +584,7 @@ function mostraTariffe(destinazione, righe) {
   destinazione.replaceChildren(...righe.map((riga) => {
     const elemento = document.createElement("li");
     const nome = document.createElement("span");
-    const unita = { guida: "prenotazione", sconto_pacchetto: "prenotazione",
+    const unita = { guida: "prenotazione",
       mostra_abbinata: "persona", audioguida: "dispositivo", famiglia: "pacchetto" }[riga.codice];
     nome.textContent = riga.etichetta + (unita ? " · per " + unita : "");
     const prezzo = document.createElement("span");

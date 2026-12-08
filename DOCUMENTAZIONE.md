@@ -671,7 +671,7 @@ Il primo collaudo ha rilevato che il nuovo collegamento «Informazioni» faceva 
 
 `tariffe.py` centralizza il listino in centesimi. L’ingresso intero è di 12 €, l’over 65 di 9 €, lo studente di 7 €, il junior di 4 € e il gratuito di 0 €. La gratuità riguarda la collezione permanente e ogni partecipante conta per la capienza. I requisiti si controllano alla biglietteria. Il sistema registra le quantità per tariffa, senza chiedere il motivo della gratuità o raccogliere documenti.
 
-Il pacchetto famiglia è facoltativo e si applica al massimo una volta. Copre due interi e due junior per 28 €. Le quantità degli stessi quattro partecipanti vengono sottratte alle categorie prima di calcolare gli ingressi aggiuntivi. Guida e mostra abbinata costano rispettivamente 6 € e 7 € a partecipante. La formula con guida e mostra applica uno sconto di 1 € a partecipante. L’ingresso alla sola mostra ha una tariffa unica di 10 €. L’audioguida costa 2 € per dispositivo per le formule con visita autonoma.
+In questa fase storica il pacchetto famiglia si applicava al massimo una volta. Si veda il capitolo sulla semplificazione definitiva per le regole attuali. Copre due interi e due junior per 28 €. Le quantità degli stessi quattro partecipanti vengono sottratte alle categorie prima di calcolare gli ingressi aggiuntivi. Guida e mostra abbinata costano rispettivamente 6 € e 7 € a partecipante. La formula con guida e mostra applica uno sconto di 1 € a partecipante. L’ingresso alla sola mostra ha una tariffa unica di 10 €. L’audioguida costa 2 € per dispositivo per le formule con visita autonoma.
 
 Il preventivo non impegna posti. La conferma rilegge capienza, compatibilità, quantità e listino sotto il lock `BEGIN IMMEDIATE`. Una sola transazione salva il codice hash, il totale e le righe storiche, con l’eventuale accesso abbinato. L’annullamento conserva il dettaglio economico e libera i posti in entrambe le sessioni. Per una prenotazione mista o familiare `prezzo_persona_cent` è nullo perché non esiste un unico prezzo applicato a tutti.
 
@@ -724,7 +724,7 @@ Il dataset nuovo distribuisce categorie, gratuità, famiglie, supplementi e audi
 
 La tabella `voci_listino` contiene le undici voci correnti, identificate dal codice tariffario. Gli importi sono centesimi interi e la descrizione spiega la voce nel gestionale. I valori iniziali sono usati da `init-db` e `migrate-db` per inserire le voci assenti. Il sito pubblico, il preventivo, il seed e la conferma leggono gli importi da SQLite. Le regole dei pacchetti e le quantità ammesse restano nel codice.
 
-Quando l’amministratore salva una modifica, il servizio riserva la scrittura con `BEGIN IMMEDIATE` e aggiorna la sola voce corrente. La gratuità ha importo zero. Lo sconto può essere pari a zero o negativo e il suo valore assoluto non può superare la somma dei supplementi del pacchetto, anche quando si modifica uno dei supplementi. La validazione rifiuta importi non interi, segni incompatibili e codici sconosciuti.
+Quando l’amministratore salva una modifica, il servizio riserva la scrittura con `BEGIN IMMEDIATE` e aggiorna la sola voce corrente. La gratuità ha importo zero. L’importo corrente di ogni voce è non negativo. La validazione rifiuta importi non interi, segni incompatibili e codici sconosciuti.
 
 Il preventivo e la conferma leggono le voci una volta per operazione. La conferma usa la stessa transazione che verifica la capienza dei due accessi. Il browser invia il totale e un riferimento calcolato sulle quantità e sui prezzi unitari applicati. Se il listino è cambiato, il server risponde con `409` e la pagina chiede di controllare il nuovo riepilogo prima di confermare. Il riferimento rileva anche due variazioni che si compensano e lasciano lo stesso totale. Importi e righe già confermati restano nelle tabelle storiche e vengono letti dal registro, dalla dashboard e dalle viste amministrative.
 
@@ -832,7 +832,7 @@ flowchart TD
 
 `tariffe.py` calcola i partecipanti come somma di quantità per posti rappresentati. Ogni biglietto individuale vale un posto, Famiglia 2+2 ne vale quattro. La famiglia si seleziona direttamente e conserva il prezzo di listino anche quando i quattro ingressi individuali costerebbero meno. Bambini e Gratuità sono due voci a zero. Per bambini e junior, se il gruppo è senza famiglie, occorrono un biglietto per l’accompagnatore e la conferma esplicita che un adulto partecipa. I requisiti si verificano in biglietteria.
 
-Guida e sconto combinato hanno quantità uno. La mostra abbinata usa il numero delle persone e l’audioguida il numero dei dispositivi. Con il listino iniziale, due famiglie costano 62 € con guida e 117 € con guida e mostra. Il limite dello sconto resta la somma della guida e del supplemento mostra per una persona, così anche il pacchetto con un solo ingresso gratuito ha un totale non negativo.
+La guida ha quantità uno per prenotazione. La mostra abbinata usa il numero delle persone e l’audioguida il numero dei dispositivi. Con il listino iniziale, due famiglie costano 62 € con guida e 118 € con guida e mostra.
 
 ```mermaid
 erDiagram
@@ -866,12 +866,12 @@ SQLite riusa le strutture esistenti. `init-db` aggiunge `bambini` in modo idempo
 
 | Contratto | Comportamento |
 | --- | --- |
-| `GET /api/listino` | `categorie` include `bambini` e `famiglia`. Ogni voce indica `persone` e `unita`. `prezzo_persona_cent` è il riferimento intero e `quota_prenotazione_cent` la quota fissa netta della formula. |
+| `GET /api/listino` | `categorie` include `bambini` e `famiglia`. Ogni voce indica `persone` e `unita`. `prezzo_persona_cent` è il riferimento intero e `quota_prenotazione_cent` la quota fissa della formula. |
 | `GET /api/esperienze/{id}/date?prenotabili=1` | Restituisce una lista ordinata di date ISO locali con almeno una fascia prenotabile. Accetta `formula`, `mostra_id` (esperienza) e `sessione_mostra_id` (fascia fissata nel giorno selezionato). Senza `prenotabili=1` conserva la risposta precedente, comprese le date esaurite. |
 | `GET /api/esperienze/{id}/sessioni?prenotabili=1` | Usa gli stessi filtri e restituisce le fasce prenotabili con la paginazione esistente e il filtro `data`. |
 | `GET /api/sessioni/{id}/abbinamenti` | Dal museo cerca fasce della mostra successive. Dalla mostra cerca fasce museo precedenti e compatibili. |
 | `POST /api/preventivo` e `POST /api/prenotazioni` | `quantita_tariffe.famiglia` indica il numero di pacchetti. `posti` rappresenta le persone effettive e, quando inviato insieme alle quantità, deve coincidere con il totale. `accompagnamento` è booleano. Il flag storico `famiglia: false` è accettato, mentre `true` e valori diversi da `false` producono `400`. Le famiglie compaiono in `dettaglio_tariffe`. |
-| `GET /api/admin/tariffe` e `PATCH /api/admin/tariffe/{codice}` | Il listino presenta dodici voci e le relative unità. Le modifiche richiedono sessione e CSRF. Bambini e Gratuità mantengono importo zero. |
+| `GET /api/admin/tariffe` e `PATCH /api/admin/tariffe/{codice}` | Il listino presenta undici voci e le relative unità. Le modifiche richiedono sessione e CSRF. Bambini e Gratuità mantengono importo zero. |
 
 ### Collaudo e limiti
 
@@ -910,8 +910,19 @@ Il generatore dimostrativo fa terminare anche le visite autonome e le mostre ent
 
 Con seed 42, data 8 dicembre 2026 e orari iniziali, la prova conclusiva ha prodotto 600 sessioni, di cui 4 nella giornata di riferimento, e 1.103 prenotazioni. Nella giornata la dashboard contava 7 prenotazioni attive e la verifica rilevava 0 incongruenze. Con orari e listino personalizzati sono stati verificati ripetibilità, orari di chiusura, cinque formule e preventivi combinati per due famiglie entro sette giorni.
 
-Le righe storiche memorizzano importi e quantità, senza una versione delle regole. Per guida e sconto, la verifica accetta una quota per prenotazione oppure una quantità pari ai partecipanti secondo la vecchia regola. Gli indirizzi email non entrano nella verifica. Una riga con quantità pari ai partecipanti può quindi risultare compatibile con lo storico anche quando la versione effettiva non è ricostruibile. I totali sono confrontati con le righe originali e non con il listino corrente.
+Le righe storiche memorizzano importi e quantità, senza una versione delle regole. Per la guida e per l’eventuale sconto storico, la verifica accetta una quota per prenotazione oppure una quantità pari ai partecipanti secondo la vecchia regola. Gli indirizzi email non entrano nella verifica. Una riga con quantità pari ai partecipanti può quindi risultare compatibile con lo storico anche quando la versione effettiva non è ricostruibile. I totali sono confrontati con le righe originali e non con il listino corrente.
 
 `POST /api/prenotazioni` accetta ancora i client legacy che omettono `totale_cent`, `riferimento_preventivo` o entrambi. Ogni campo mancante assume il valore calcolato nella transazione di conferma. Ogni campo presente viene verificato e, se diverso dal valore corrente, la risposta è HTTP 409 `totale_modificato`. Il sito pubblico invia entrambi i campi dal preventivo aggiornato. In caso di modifica mostra il nuovo totale e richiede una nuova conferma. Durante l’invio blocca le scelte del modulo e le sblocca al termine. Il client conserva lo stato HTTP anche quando la risposta non è JSON e mostra un messaggio in italiano.
 
 Il prototipo è eseguito in locale tramite il server di sviluppo Flask. Il login è privo di rate limiting. La pubblicazione su Internet richiederebbe HTTPS, un server di produzione e ulteriori protezioni per l’autenticazione e l’esposizione del servizio.
+
+
+## Semplificazione definitiva del listino
+
+La formula museo guidato + mostra somma ingressi, supplemento guida e supplemento mostra. Gli importi iniziali sono 6 € per prenotazione, 7 € per partecipante alla mostra abbinata e 2 € per dispositivo per l’audioguida nelle formule autonome. I valori sono letti dal listino corrente. La formula guidata con mostra costa inizialmente 25 € per un adulto, 62 € per una famiglia e 118 € per due famiglie.
+
+`init-db` ritira `sconto_pacchetto` da `voci_listino` in modo idempotente. Il codice resta riconosciuto quando è già salvato nelle righe storiche della formula guidata + mostra. `verifica-dati` controlla sia gli ordini senza sconto sia quelli con lo sconto storico, usando gli importi salvati. L’aggiornamento non richiede modifiche allo schema e mantiene il vincolo SQLite che consente le righe storiche negative.
+
+Su una copia del dataset di `38e8d14`, due esecuzioni di `init-db` hanno preservato tutte le prenotazioni, comprese 55 righe negative, e il prezzo guida personalizzato a 8,20 €. Il dataset rigenerato con seed 42 e riferimento 8 dicembre 2026 contiene 600 sessioni, 1.103 prenotazioni e 2.957 righe tariffarie. La verifica ha riportato zero incongruenze su entrambi i database. [Aggiornamento Docker](README.md#aggiornamento-del-listino)
+
+La suite finale ha superato 148 test. Il collaudo Chromium mirato ha verificato il listino pubblico desktop e mobile, il riepilogo della formula combinata, la modifica di una tariffa nel gestionale e il flusso di conferma. [Catture aggiornate](docs/screenshot)

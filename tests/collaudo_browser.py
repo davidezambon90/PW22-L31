@@ -200,8 +200,9 @@ def _combinazioni(pagina, giorno, titolo_mostra, cartella):
     expect(famiglia).to_be_disabled()
     expect(pagina.locator("#visita-preventivo")).to_contain_text("8 partecipanti")
     expect(pagina.locator("#righe-preventivo")).to_contain_text("Famiglia 2+2")
-    expect(pagina.locator("#totale-preventivo")).to_contain_text("117,00")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("118,00")
     expect(pagina.locator("#righe-preventivo")).to_contain_text("1 × 6,00")
+    expect(pagina.locator("#righe-preventivo")).not_to_contain_text("Sconto")
     _sticky(pagina, cartella)
     if cartella is not None:
         pagina.locator("#prenotazione").screenshot(path=cartella / "combinata-guidata.png", scale="css")
@@ -209,7 +210,7 @@ def _combinazioni(pagina, giorno, titolo_mostra, cartella):
     formule.select_option("museo_guidato")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("62,00")
     formule.select_option("guidato_mostra")
-    expect(pagina.locator("#totale-preventivo")).to_contain_text("117,00")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("118,00")
     pagina.locator("#qty-intero").fill("1")
     pagina.locator("#qty-famiglia").fill("0")
     _apri_giorno(pagina, giorno)
@@ -222,7 +223,7 @@ def _combinazioni(pagina, giorno, titolo_mostra, cartella):
     mostra = fascia.locator("option").filter(has_text=titolo_mostra)
     expect(mostra).to_have_count(1)
     fascia.select_option(mostra.get_attribute("value"))
-    expect(pagina.locator("#totale-preventivo")).to_contain_text("24,00")
+    expect(pagina.locator("#totale-preventivo")).to_contain_text("25,00")
 
 
 
@@ -557,9 +558,9 @@ def _servizi_visitatori(pagina, cartella=None):
     ingressi = pagina.get_by_role("region", name="Biglietti principali")
     supplementi = pagina.get_by_role("region", name="Supplementi", exact=True)
     expect(ingressi.locator("dt")).to_have_count(8)
-    expect(supplementi.locator("dt")).to_have_count(4)
+    expect(supplementi.locator("dt")).to_have_count(3)
     for nome, unita in (("Audioguida", "dispositivo"), ("visita guidata", "prenotazione"),
-                       ("mostra abbinata", "persona"), ("Sconto", "prenotazione")):
+                       ("mostra abbinata", "persona")):
         riga = supplementi.locator(".listino-pubblico > div").filter(has_text=nome)
         expect(riga.locator("dd small")).to_have_text("per " + unita)
     for pannello in (ingressi, supplementi):
