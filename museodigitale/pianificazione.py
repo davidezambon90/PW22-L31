@@ -1,34 +1,18 @@
 """Catalogo delle esperienze, sessioni e regole ricorrenti del museo."""
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
-from . import servizi
-from .modelli import Programmazione, Sessione, Visita, db
-from .servizi import ErroreApplicativo, FUSO_MUSEO, intero_positivo, testo_obbligatorio
+from . import museo, servizi
+from .modelli import Guida, Prenotazione, Programmazione, Sessione, Visita, db
+from .servizi import ErroreApplicativo, FUSO_MUSEO, data_locale, intero_positivo, leggi_data, testo_obbligatorio
 
 PAGINA_ESPERIENZE = 6
 PAGINA_SESSIONI = 12
 PAGINA_PROGRAMMAZIONI = 10
 MASSIMO_SESSIONI = 180
-
-
-def data_locale(istante):
-    """Ottiene il giorno di calendario a Roma da una data UTC SQLite."""
-    return istante.replace(tzinfo=UTC).astimezone(FUSO_MUSEO).date()
-
-
-def leggi_data(valore):
-    """Accetta una data di calendario nel formato usato dai campi HTML."""
-    try:
-        giorno = date.fromisoformat(valore)
-        if giorno.isoformat() != valore:
-            raise ValueError
-        return giorno
-    except (ValueError, TypeError) as errore:
-        raise ErroreApplicativo(400, "dati_non_validi", "Usa una data nel formato AAAA-MM-GG.") from errore
 
 
 def limiti_giorno(valore):
@@ -86,6 +70,7 @@ def _esperienza(visita):
         "titolo": visita.titolo,
         "descrizione": visita.descrizione,
         "categoria": visita.categoria,
+        "modalita": visita.modalita,
         "durata_minuti": visita.durata_minuti,
         "capienza_predefinita": visita.capienza_predefinita,
     }
@@ -96,17 +81,20 @@ def categorie():
     return list(db.session.scalars(query))
 
 
-def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None):
+def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None, modalita=""):
     """Filtra il catalogo prima della paginazione."""
     query = select(Visita).order_by(func.lower(Visita.titolo), Visita.id)
     if ricerca:
         query = query.where(Visita.titolo.icontains(ricerca[:120], autoescape=True))
     if categoria:
         query = query.where(Visita.categoria == categoria)
+    if modalita:
+        query = query.where(Visita.modalita == _modalita(modalita))
     if data:
         inizio, fine = limiti_giorno(data)
         sessioni_del_giorno = select(Sessione.id).where(
             Sessione.visita_id == Visita.id,
+            Sessione.ereditata.is_(False),
             Sessione.inizio_utc > servizi.ora_utc(),
             Sessione.inizio_utc >= inizio,
             Sessione.inizio_utc < fine,
@@ -117,11 +105,18 @@ def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None):
     return risultato
 
 
+def _modalita(valore):
+    if valore not in ("autonoma", "guidata", "mostra"):
+        raise ErroreApplicativo(400, "dati_non_validi", "Modalità di visita non valida.")
+    return valore
+
+
 def salva_esperienza(dati, visita_id=None):
     """Crea o modifica i campi condivisi dalle sessioni di una visita."""
     campi_testo = {"titolo": 120, "descrizione": 2000, "categoria": 60}
     campi_numerici = {"durata_minuti", "capienza_predefinita"}
-    if not dati or dati.keys() - campi_testo.keys() - campi_numerici:
+    campi_creazione = {"modalita"} if visita_id is None else set()
+    if not dati or dati.keys() - campi_testo.keys() - campi_numerici - campi_creazione:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia i campi previsti per l'esperienza.")
     valori = {
         campo: testo_obbligatorio(dati, campo, lunghezza)
@@ -134,21 +129,37 @@ def salva_esperienza(dati, visita_id=None):
             valori[campo] = testo_obbligatorio(dati, campo, campi_testo[campo])
     with servizi.transazione_scrittura():
         if visita_id is None:
-            visita = Visita(**valori)
+            modalita = _modalita(dati.get("modalita", "autonoma"))
+            if modalita == "mostra":
+                raise ErroreApplicativo(400, "mostra_richiesta", "Crea la mostra dalla gestione della sala temporanea.")
+            valori.setdefault("capienza_predefinita", 15 if modalita == "guidata" else 40)
+            valori.setdefault("durata_minuti", 60 if modalita == "guidata" else 75)
+            visita = Visita(modalita=modalita, **valori)
             db.session.add(visita)
             db.session.flush()
         else:
             visita = _carica(Visita, visita_id, "Visita")
             for campo, valore in valori.items():
                 setattr(visita, campo, valore)
+        if visita.modalita == "guidata" and visita.capienza_predefinita > 20:
+            raise ErroreApplicativo(400, "capienza_guidata", "La capienza guidata massima è di 20 persone.")
+        if visita.durata_minuti > museo.DURATA_MASSIMA or (visita.modalita == "autonoma" and not 60 <= visita.durata_minuti <= 90):
+            raise ErroreApplicativo(400, "durata_non_valida", "Durata non valida per il tipo di visita.")
         return _esperienza(visita)
 
 
-def _sessione(sessione, occupati):
+def _sessione(sessione, occupati, audioguide=0):
+    guida = db.session.get(Guida, sessione.guida_id) if sessione.guida_id is not None else None
     return {
         **servizi.rappresenta_appuntamento_legacy(sessione, occupati),
         "visita_id": sessione.visita_id,
         "programmazione_id": sessione.programmazione_id,
+        "modalita": sessione.visita.modalita,
+        "durata_minuti": sessione.durata_minuti,
+        "guida_id": sessione.guida_id,
+        "guida": guida.nome if guida else None,
+        "ereditata": sessione.ereditata,
+        "audioguide": audioguide,
         "data_locale": data_locale(sessione.inizio_utc).isoformat(),
         "modificabile": sessione.inizio_utc > servizi.ora_utc(),
     }
@@ -158,16 +169,36 @@ def date_sessioni(visita_id):
     """Restituisce tutti i giorni futuri, compresi quelli con sessioni esaurite."""
     _carica(Visita, visita_id, "Visita")
     query = select(Sessione.inizio_utc).where(
-        Sessione.visita_id == visita_id, Sessione.inizio_utc > servizi.ora_utc()
+        Sessione.visita_id == visita_id, Sessione.inizio_utc > servizi.ora_utc(), Sessione.ereditata.is_(False)
     )
     return sorted({data_locale(istante).isoformat() for istante in db.session.scalars(query)})
 
 
-def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future"):
+def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future",
+                    modalita="", guida_id=None, stato="", pubbliche=False):
     """Restituisce sessioni ordinate, con disponibilità calcolata per appuntamento."""
     if periodo not in {"future", "passate", "tutte"}:
         raise ErroreApplicativo(400, "dati_non_validi", "Periodo non valido.")
-    query = select(Sessione, servizi.posti_attivi_sessione()).options(joinedload(Sessione.visita))
+    occupati = servizi.posti_attivi_sessione()
+    audio = select(func.coalesce(func.sum(Prenotazione.audioguide), 0)).where(
+        Prenotazione.sessione_id == Sessione.id, Prenotazione.annullata_il.is_(None)
+    ).correlate(Sessione).scalar_subquery()
+    query = select(Sessione, occupati, audio).join(Visita).options(joinedload(Sessione.visita))
+    if pubbliche:
+        query = query.where(Sessione.ereditata.is_(False), Sessione.inizio_utc > servizi.ora_utc())
+    if modalita:
+        query = query.where(Visita.modalita == _modalita(modalita))
+    if guida_id is not None:
+        query = query.where(Sessione.guida_id == guida_id)
+    if stato == "disponibile":
+        query = query.where(Sessione.ereditata.is_(False), occupati < Sessione.capienza,
+                            Sessione.inizio_utc > servizi.ora_utc())
+    elif stato == "esaurita":
+        query = query.where(occupati >= Sessione.capienza)
+    elif stato == "storica":
+        query = query.where(Sessione.ereditata.is_(True))
+    elif stato:
+        raise ErroreApplicativo(400, "dati_non_validi", "Stato della sessione non valido.")
     if visita_id is not None:
         _carica(Visita, visita_id, "Visita")
         query = query.where(Sessione.visita_id == visita_id)
@@ -184,39 +215,64 @@ def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future"):
     return _pagina(query, pagina, PAGINA_SESSIONI, _sessione)
 
 
+def _dati_accesso(visita, dati, esistente=None):
+    """Eredita i valori del tipo di visita quando l’amministratore li omette."""
+    capienza = intero_positivo(
+        dati.get("capienza", esistente.capienza if esistente else visita.capienza_predefinita), "capienza"
+    )
+    durata = intero_positivo(
+        dati.get("durata_minuti", esistente.durata_minuti if esistente else visita.durata_minuti), "durata_minuti"
+    )
+    guida_id = dati.get("guida_id", esistente.guida_id if esistente else None)
+    if guida_id is not None:
+        guida_id = intero_positivo(guida_id, "guida_id")
+    museo.verifica_programmabile(visita, capienza, durata, guida_id)
+    return {"capienza": capienza, "durata_minuti": durata, "guida_id": guida_id}
+
+
 def crea_sessione(dati):
-    """Crea un singolo orario applicando la capienza predefinita quando omessa."""
-    if dati.keys() - {"visita_id", "inizio_locale", "capienza"}:
+    """Crea un singolo orario controllando sala e guida sotto lo stesso lock."""
+    if dati.keys() - {"visita_id", "inizio_locale", "capienza", "durata_minuti", "guida_id"}:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia i campi previsti per la sessione.")
     visita_id = intero_positivo(dati.get("visita_id"), "visita_id")
     inizio = servizi.interpreta_orario(dati)
     with servizi.transazione_scrittura():
         visita = _carica(Visita, visita_id, "Visita")
-        capienza = intero_positivo(dati.get("capienza", visita.capienza_predefinita), "capienza")
+        valori = _dati_accesso(visita, dati)
         if inizio <= servizi.ora_utc():
             raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
         if db.session.scalar(select(Sessione.id).where(Sessione.visita_id == visita_id, Sessione.inizio_utc == inizio)):
             raise ErroreApplicativo(409, "sessione_duplicata", "Una sessione esiste già a questo orario.")
-        sessione = Sessione(visita=visita, inizio_utc=inizio, capienza=capienza)
+        museo.verifica_orario(visita, inizio, valori["durata_minuti"], valori["guida_id"])
+        sessione = Sessione(visita=visita, inizio_utc=inizio, **valori)
         db.session.add(sessione)
         db.session.flush()
         return _sessione(sessione, 0)
 
 
 def modifica_sessione(sessione_id, dati):
-    """Aggiorna un appuntamento esistente entro i vincoli delle prenotazioni."""
-    if not dati or dati.keys() - {"inizio_locale", "capienza"}:
-        raise ErroreApplicativo(400, "dati_non_validi", "Invia orario o capienza della sessione.")
-    valori = {}
-    if "inizio_locale" in dati:
-        valori["inizio_utc"] = servizi.interpreta_orario(dati)
-    if "capienza" in dati:
-        valori["capienza"] = intero_positivo(dati["capienza"], "capienza")
+    """Tutela gli accessi già venduti e verifica la nuova assegnazione."""
+    if not dati or dati.keys() - {"inizio_locale", "capienza", "durata_minuti", "guida_id"}:
+        raise ErroreApplicativo(400, "dati_non_validi", "Invia orario, capienza, durata o guida.")
     with servizi.transazione_scrittura():
         sessione, occupati = servizi.sessione_con_disponibilita(sessione_id)
+        valori = _dati_accesso(sessione.visita, dati, sessione)
+        inizio = servizi.interpreta_orario(dati) if "inizio_locale" in dati else sessione.inizio_utc
+        valori["inizio_utc"] = inizio
         servizi.verifica_modifica_sessione(sessione, occupati, valori)
+        if occupati and valori["durata_minuti"] != sessione.durata_minuti:
+            raise ErroreApplicativo(409, "visita_prenotata", "La durata di una sessione prenotata resta invariata.")
+        museo.verifica_orario(sessione.visita, inizio, valori["durata_minuti"], valori["guida_id"], sessione_id)
         servizi.aggiorna_sessione(sessione, valori)
-        return _sessione(sessione, occupati)
+        sessione.ereditata = False
+        return _sessione(sessione, occupati, audio_sessione(sessione_id))
+
+
+def audio_sessione(sessione_id):
+    """Conta i dispositivi richiesti per gli accessi attivi della sessione."""
+    return db.session.scalar(select(func.coalesce(func.sum(Prenotazione.audioguide), 0)).where(
+        Prenotazione.sessione_id == sessione_id, Prenotazione.annullata_il.is_(None)
+    ))
 
 
 def _regola(regola):
@@ -231,6 +287,9 @@ def _regola(regola):
         "giorno_mese": regola.giorno_mese,
         "fasce_orarie": regola.fasce_orarie,
         "capienza": regola.capienza,
+        "durata_minuti": regola.durata_minuti,
+        "guida_id": regola.guida_id,
+        "modalita": regola.visita.modalita,
     }
 
 
@@ -301,19 +360,27 @@ def materializza(regola, istanti):
     esistenti = set(db.session.scalars(select(Sessione.inizio_utc).where(
         Sessione.visita_id == regola.visita_id, Sessione.inizio_utc.in_(futuri)
     )))
-    nuove = [
-        Sessione(visita_id=regola.visita_id, programmazione_id=regola.id, inizio_utc=istante, capienza=regola.capienza)
-        for istante in futuri if istante not in esistenti
-    ]
-    db.session.add_all(nuove)
-    return {"create": len(nuove), "gia_presenti": len(esistenti), "trascorse": len(istanti) - len(futuri)}
+    museo.verifica_programmabile(regola.visita, regola.capienza, regola.durata_minuti, regola.guida_id)
+    create = 0
+    for istante in futuri:
+        if istante in esistenti:
+            continue
+        museo.verifica_orario(regola.visita, istante, regola.durata_minuti, regola.guida_id)
+        db.session.add(Sessione(
+            visita_id=regola.visita_id, programmazione_id=regola.id, inizio_utc=istante,
+            capienza=regola.capienza, durata_minuti=regola.durata_minuti, guida_id=regola.guida_id,
+        ))
+        # Rende visibili anche le sessioni appena inserite al controllo della fascia successiva.
+        db.session.flush()
+        create += 1
+    return {"create": create, "gia_presenti": len(esistenti), "trascorse": len(istanti) - len(futuri)}
 
 
 def salva_programmazione(dati, regola_id=None):
     """Una regola nuova genera le sessioni. Modificare la regola richiede poi una generazione esplicita."""
     ammessi = {
         "visita_id", "frequenza", "data_iniziale", "data_finale", "giorni_settimana",
-        "giorno_mese", "fasce_orarie", "capienza",
+        "giorno_mese", "fasce_orarie", "capienza", "durata_minuti", "guida_id",
     }
     if regola_id is not None:
         ammessi.remove("visita_id")
@@ -323,6 +390,7 @@ def salva_programmazione(dati, regola_id=None):
         if regola_id is None:
             visita = _carica(Visita, dati.get("visita_id"), "Visita")
             valori = valori_programmazione(dati, visita.capienza_predefinita)
+            valori.update(_dati_accesso(visita, dati))
             regola = Programmazione(visita=visita, **valori)
             db.session.add(regola)
             db.session.flush()
@@ -330,6 +398,7 @@ def salva_programmazione(dati, regola_id=None):
             return {**_regola(regola), **conteggi}
         regola = _carica(Programmazione, regola_id, "Programmazione")
         valori = valori_programmazione({**_regola(regola), **dati}, regola.capienza)
+        valori.update(_dati_accesso(regola.visita, dati, regola))
         orari_programmati(valori)
         for campo, valore in valori.items():
             setattr(regola, campo, valore)
@@ -342,3 +411,60 @@ def rigenera_programmazione(regola_id):
         regola = _carica(Programmazione, regola_id, "Programmazione")
         valori = valori_programmazione(_regola(regola), regola.capienza)
         return materializza(regola, orari_programmati(valori))
+
+
+def abbinamenti(sessione_id):
+    """Elenca gli ingressi alla mostra compatibili con la sessione del museo."""
+    primaria = _carica(Sessione, sessione_id, "Sessione")
+    if primaria.ereditata or primaria.inizio_utc <= servizi.ora_utc():
+        return []
+    inizio, fine = limiti_giorno(data_locale(primaria.inizio_utc).isoformat())
+    query = (
+        select(Sessione, servizi.posti_attivi_sessione())
+        .join(Visita).options(joinedload(Sessione.visita))
+        .where(Visita.modalita == "mostra", Sessione.inizio_utc >= inizio,
+               Sessione.inizio_utc < fine, Sessione.ereditata.is_(False))
+        .order_by(Sessione.inizio_utc, Sessione.id)
+    )
+    return [_sessione(mostra, occupati) for mostra, occupati in db.session.execute(query)
+            if servizi.abbinabili(primaria, mostra)]
+
+
+def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None):
+    """Filtra per data dell’accesso principale e per tutte le componenti del pacchetto."""
+    query = select(Prenotazione).join(Sessione, Sessione.id == Prenotazione.sessione_id)
+    if da:
+        query = query.where(Sessione.inizio_utc >= limiti_giorno(da)[0])
+    if a:
+        query = query.where(Sessione.inizio_utc < limiti_giorno(a)[1])
+    if formula:
+        if formula not in servizi.FORMULE and formula != "storica":
+            raise ErroreApplicativo(400, "formula_non_valida", "Formula non valida.")
+        query = query.where(Prenotazione.formula == formula)
+    if sessione_id is not None:
+        query = query.where(servizi.prenotazioni_della_sessione(sessione_id))
+    if stato == "attiva":
+        query = query.where(Prenotazione.annullata_il.is_(None))
+    elif stato == "annullata":
+        query = query.where(Prenotazione.annullata_il.is_not(None))
+    elif stato:
+        raise ErroreApplicativo(400, "dati_non_validi", "Stato della prenotazione non valido.")
+    query = query.order_by(Sessione.inizio_utc.desc(), Prenotazione.id.desc())
+    return _pagina(query, pagina, PAGINA_SESSIONI, servizi.rappresenta_prenotazione)
+
+
+def audioguide_giorno(data):
+    """Indica i dispositivi da preparare per ciascun ingresso della giornata."""
+    inizio, fine = limiti_giorno(data)
+    query = (
+        select(Sessione.id, Sessione.inizio_utc, Visita.titolo, func.sum(Prenotazione.audioguide))
+        .join(Visita).join(Prenotazione, Prenotazione.sessione_id == Sessione.id)
+        .where(Sessione.inizio_utc >= inizio, Sessione.inizio_utc < fine,
+               Prenotazione.annullata_il.is_(None), Prenotazione.audioguide > 0)
+        .group_by(Sessione.id, Sessione.inizio_utc, Visita.titolo).order_by(Sessione.inizio_utc)
+    )
+    righe = [
+        {"sessione_id": identificativo, "inizio_utc": servizi.data_iso(istante), "titolo": titolo, "audioguide": totale}
+        for identificativo, istante, titolo, totale in db.session.execute(query)
+    ]
+    return {"data": data, "totale": sum(riga["audioguide"] for riga in righe), "sessioni": righe}

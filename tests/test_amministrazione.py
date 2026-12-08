@@ -136,6 +136,7 @@ def test_storico_e_dashboard(admin_client, crea_visita, dati_prenotazione):
     client, _ = admin_client
     assert client.get(BASE + "/dashboard").json == {
         "visite_future": 0, "prenotazioni_attive": 0, "posti_prenotati": 0, "posti_totali": 0, "tasso_occupazione": None,
+        "totale_previsto_cent": 0, "audioguide": 0,
     }
     crea_visita(scarto_giorni=-1, capienza=10)
     futura = crea_visita(capienza=8)
@@ -159,5 +160,6 @@ def test_storico_e_dashboard(admin_client, crea_visita, dati_prenotazione):
         assert "codice" not in riga and "codice_hash" not in riga
     assert client.get(BASE + "/dashboard").json == {
         "visite_future": 2, "prenotazioni_attive": 1, "posti_prenotati": 2, "posti_totali": 10, "tasso_occupazione": 20.0,
+        "totale_previsto_cent": 2400, "audioguide": 0,
     }
     assert client.get(f"{VISITE}/999/prenotazioni").status_code == 404

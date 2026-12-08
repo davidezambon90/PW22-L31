@@ -15,11 +15,16 @@ from .modelli import db
 
 
 def schema_precedente(connessione):
-    """Riconosce il vecchio modello dalle colonne della tabella visite."""
+    """Distingue appuntamenti originali e schema a sessioni prima di Museo Atlante."""
     ispettore = inspect(connessione)
-    return ispettore.has_table("visite") and any(
-        campo["name"] == "inizio_utc" for campo in ispettore.get_columns("visite")
-    )
+    if not ispettore.has_table("visite"):
+        return None
+    colonne = {campo["name"] for campo in ispettore.get_columns("visite")}
+    if "inizio_utc" in colonne:
+        return "appuntamenti"
+    if "modalita" not in colonne:
+        return "sessioni"
+    return None
 
 
 def salva_backup(percorso):
@@ -47,13 +52,13 @@ def _converti_schema(connessione):
     connessione.exec_driver_sql("ALTER TABLE visite RENAME TO visite_legacy")
     db.metadata.create_all(connessione)
     connessione.exec_driver_sql("""
-        INSERT INTO visite (id, titolo, descrizione, categoria, durata_minuti, capienza_predefinita)
-        SELECT id, titolo, descrizione, 'Patrimonio marittimo', 60, capienza
+        INSERT INTO visite (id, titolo, descrizione, categoria, durata_minuti, capienza_predefinita, modalita)
+        SELECT id, titolo, descrizione, 'Patrimonio marittimo', 60, capienza, 'guidata'
         FROM visite_legacy
     """)
     connessione.exec_driver_sql("""
-        INSERT INTO sessioni (id, visita_id, inizio_utc, capienza)
-        SELECT id, id, inizio_utc, capienza FROM visite_legacy
+        INSERT INTO sessioni (id, visita_id, inizio_utc, capienza, durata_minuti, ereditata)
+        SELECT id, id, inizio_utc, capienza, 60, 1 FROM visite_legacy
     """)
     connessione.exec_driver_sql("""
         INSERT INTO prenotazioni
@@ -67,6 +72,35 @@ def _converti_schema(connessione):
     connessione.exec_driver_sql("DROP TABLE visite_legacy")
 
 
+def _estendi_schema(connessione):
+    """Aggiunge i servizi museali conservando ID, hash e valori delle righe esistenti."""
+    db.metadata.tables["guide"].create(connessione)
+    db.metadata.tables["mostre_temporanee"].create(connessione)
+    istruzioni = (
+        "ALTER TABLE visite ADD COLUMN modalita VARCHAR(12) NOT NULL DEFAULT 'autonoma'",
+        "UPDATE visite SET modalita = 'guidata'",
+        "ALTER TABLE programmazioni ADD COLUMN durata_minuti INTEGER NOT NULL DEFAULT 75",
+        "ALTER TABLE programmazioni ADD COLUMN guida_id INTEGER REFERENCES guide(id) ON DELETE RESTRICT",
+        "ALTER TABLE sessioni ADD COLUMN durata_minuti INTEGER NOT NULL DEFAULT 75",
+        "ALTER TABLE sessioni ADD COLUMN guida_id INTEGER REFERENCES guide(id) ON DELETE RESTRICT",
+        "ALTER TABLE sessioni ADD COLUMN ereditata BOOLEAN NOT NULL DEFAULT 0",
+        "UPDATE programmazioni SET durata_minuti = (SELECT durata_minuti FROM visite WHERE id = visita_id)",
+        "UPDATE sessioni SET ereditata = 1, durata_minuti = (SELECT durata_minuti FROM visite WHERE id = visita_id)",
+        "ALTER TABLE prenotazioni ADD COLUMN sessione_mostra_id INTEGER REFERENCES sessioni(id) ON DELETE RESTRICT",
+        "ALTER TABLE prenotazioni ADD COLUMN formula VARCHAR(28) NOT NULL DEFAULT 'storica'",
+        "ALTER TABLE prenotazioni ADD COLUMN audioguide INTEGER NOT NULL DEFAULT 0 CHECK(audioguide BETWEEN 0 AND posti)",
+        "ALTER TABLE prenotazioni ADD COLUMN prezzo_persona_cent INTEGER",
+        "ALTER TABLE prenotazioni ADD COLUMN prezzo_audioguida_cent INTEGER",
+        "ALTER TABLE prenotazioni ADD COLUMN totale_cent INTEGER",
+        "CREATE INDEX ix_sessioni_guida_inizio ON sessioni(guida_id, inizio_utc)",
+        "CREATE INDEX ix_prenotazioni_mostra_annullamento ON prenotazioni(sessione_mostra_id, annullata_il)",
+    )
+    for istruzione in istruzioni:
+        connessione.exec_driver_sql(istruzione)
+    if connessione.exec_driver_sql("PRAGMA foreign_key_check").first():
+        raise click.ClickException("Migrazione interrotta per chiavi esterne incoerenti.")
+
+
 @click.command("migrate-db")
 @with_appcontext
 def migra_db():
@@ -78,14 +112,18 @@ def migra_db():
     try:
         with db.engine.begin() as connessione:
             connessione.exec_driver_sql("BEGIN IMMEDIATE")
-            if not schema_precedente(connessione):
+            versione = schema_precedente(connessione)
+            if not versione:
                 tabelle = set(inspect(connessione).get_table_names())
                 if set(db.metadata.tables) <= tabelle:
                     click.echo("Schema già aggiornato.")
                     return
                 raise click.ClickException("Schema non riconosciuto. Verifica il file SQLite.")
             destinazione = salva_backup(percorso)
-            _converti_schema(connessione)
+            if versione == "appuntamenti":
+                _converti_schema(connessione)
+            else:
+                _estendi_schema(connessione)
     except (SQLAlchemyError, OSError, sqlite3.Error) as errore:
         nota = f" Backup disponibile in {destinazione}." if destinazione else ""
         raise click.ClickException(f"Migrazione interrotta. Il database precedente è conservato.{nota}") from errore

@@ -5,10 +5,10 @@ import re
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import joinedload
 
@@ -18,6 +18,19 @@ FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
 FORMATO_EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 FORMATO_CODICE = re.compile(r"[A-Za-z0-9_-]{22}")
+PREZZO_AUDIOGUIDA = 200
+FORMULE = {
+    "museo_autonomo": ("Museo – visita autonoma", "autonoma", False, 1200),
+    "museo_guidato": ("Museo – visita guidata", "guidata", False, 1800),
+    "solo_mostra": ("Solo mostra temporanea", "mostra", False, 1000),
+    "autonomo_mostra": ("Museo autonomo + mostra temporanea", "autonoma", True, 1900),
+    "guidato_mostra": ("Museo guidato + mostra temporanea", "guidata", True, 2400),
+}
+FORMULA_BASE = {"autonoma": "museo_autonomo", "guidata": "museo_guidato", "mostra": "solo_mostra"}
+MESSAGGIO_PAGAMENTO = (
+    "Prenotazione confermata. Il pagamento verrà effettuato direttamente "
+    "alla biglietteria del museo il giorno della visita."
+)
 
 
 class ErroreApplicativo(Exception):
@@ -65,6 +78,27 @@ def data_iso(istante):
     return istante.isoformat() + "Z"
 
 
+def data_locale(istante):
+    """Ottiene il giorno di calendario a Roma da una data UTC SQLite."""
+    return istante.replace(tzinfo=UTC).astimezone(FUSO_MUSEO).date()
+
+
+def leggi_data(valore):
+    """Accetta una data di calendario nel formato usato dai campi HTML."""
+    try:
+        giorno = date.fromisoformat(valore)
+        if giorno.isoformat() != valore:
+            raise ValueError
+        return giorno
+    except (ValueError, TypeError) as errore:
+        raise ErroreApplicativo(400, "dati_non_validi", "Usa una data nel formato AAAA-MM-GG.") from errore
+
+
+def prenotazioni_della_sessione(sessione_id):
+    """Una prenotazione occupa posti in entrambi gli accessi del pacchetto."""
+    return or_(Prenotazione.sessione_id == sessione_id, Prenotazione.sessione_mostra_id == sessione_id)
+
+
 @contextmanager
 def transazione_scrittura():
     """Riserva la scrittura prima delle letture che decidono la disponibilità."""
@@ -91,7 +125,7 @@ def posti_attivi_sessione():
     """Conta i posti attivi della sessione selezionata dalla query esterna."""
     return (
         select(func.coalesce(func.sum(Prenotazione.posti), 0))
-        .where(Prenotazione.sessione_id == Sessione.id, Prenotazione.annullata_il.is_(None))
+        .where(prenotazioni_della_sessione(Sessione.id), Prenotazione.annullata_il.is_(None))
         .correlate(Sessione)
         .scalar_subquery()
     )
@@ -126,7 +160,7 @@ def elenco_appuntamenti_legacy(*, solo_future):
 
 def sessione_con_disponibilita(sessione_id):
     """Carica una sessione e la somma dei posti attivi."""
-    riga = db.session.execute(select(Sessione, posti_attivi_sessione()).where(Sessione.id == sessione_id)).one_or_none()
+    riga = db.session.execute(select(Sessione, posti_attivi_sessione()).options(joinedload(Sessione.visita)).where(Sessione.id == sessione_id)).one_or_none()
     if riga is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     return riga
@@ -136,44 +170,124 @@ def hash_codice(codice):
     return hashlib.sha256(codice.encode("ascii")).hexdigest()
 
 
+def listino():
+    """Espone il listino centrale al catalogo e al modulo di prenotazione."""
+    return {
+        "formule": [
+            {"id": codice, "etichetta": etichetta, "modalita": modalita,
+             "combinata": combinata, "prezzo_persona_cent": prezzo, "audioguide": modalita == "autonoma"}
+            for codice, (etichetta, modalita, combinata, prezzo) in FORMULE.items()
+        ],
+        "prezzo_audioguida_cent": PREZZO_AUDIOGUIDA,
+    }
+
+
+def importi(formula, posti, audioguide):
+    """Calcola gli importi in centesimi da conservare alla conferma."""
+    prezzo_persona = FORMULE[formula][3]
+    return {
+        "prezzo_persona_cent": prezzo_persona,
+        "prezzo_audioguida_cent": PREZZO_AUDIOGUIDA if FORMULE[formula][1] == "autonoma" else 0,
+        "totale_cent": prezzo_persona * posti + PREZZO_AUDIOGUIDA * audioguide,
+    }
+
+
+def abbinabili(museo, mostra):
+    """L’accesso alla mostra segue il percorso museale nello stesso giorno di Roma."""
+    if museo.visita.modalita not in {"autonoma", "guidata"} or mostra.visita.modalita != "mostra":
+        return False
+    if data_locale(museo.inizio_utc) != data_locale(mostra.inizio_utc):
+        return False
+    margine = 15 if museo.visita.modalita == "guidata" else 0
+    return mostra.inizio_utc - museo.inizio_utc >= timedelta(minutes=museo.durata_minuti + margine)
+
+
+def _verifica_accesso(sessione, occupati, posti):
+    if sessione.inizio_utc <= ora_utc():
+        raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
+    if sessione.ereditata:
+        raise ErroreApplicativo(409, "sessione_storica", "Questa sessione appartiene allo storico.")
+    if posti > sessione.capienza - occupati:
+        raise ErroreApplicativo(409, "posti_insufficienti", "I posti richiesti non sono più disponibili.")
+
+
+def dettaglio_accesso(sessione):
+    """Identifica l’accesso nel riepilogo pubblico e nel gestionale."""
+    return {
+        "id": sessione.id, "titolo": sessione.visita.titolo,
+        "inizio_utc": data_iso(sessione.inizio_utc), "modalita": sessione.visita.modalita,
+        "durata_minuti": sessione.durata_minuti,
+    }
+
+
+def _calcola_prenotazione(dati, sessione_id):
+    posti = intero_positivo(dati.get("posti"), "posti")
+    if posti > 10:
+        raise ErroreApplicativo(400, "dati_non_validi", "Una prenotazione comprende da 1 a 10 persone.")
+    principale, occupati = sessione_con_disponibilita(sessione_id)
+    modalita = principale.visita.modalita
+    formula = dati.get("formula", FORMULA_BASE[modalita])
+    if not isinstance(formula, str) or formula not in FORMULE or FORMULE[formula][1] != modalita:
+        raise ErroreApplicativo(400, "formula_non_valida", "La formula non corrisponde alla sessione.")
+    audioguide = dati.get("audioguide", 0)
+    if type(audioguide) is not int or not 0 <= audioguide <= posti or (audioguide and modalita != "autonoma"):
+        raise ErroreApplicativo(400, "audioguide_non_valide", "Scegli da zero a un dispositivo per persona, solo per la visita autonoma.")
+    _verifica_accesso(principale, occupati, posti)
+    accessi = [dettaglio_accesso(principale)]
+    mostra_id = dati.get("sessione_mostra_id")
+    if FORMULE[formula][2]:
+        mostra_id = intero_positivo(mostra_id, "sessione_mostra_id")
+        mostra, occupati_mostra = sessione_con_disponibilita(mostra_id)
+        if not abbinabili(principale, mostra):
+            raise ErroreApplicativo(409, "fasce_incompatibili", "Scegli una fascia della mostra compatibile nello stesso giorno.")
+        _verifica_accesso(mostra, occupati_mostra, posti)
+        accessi.append(dettaglio_accesso(mostra))
+    elif mostra_id is not None:
+        raise ErroreApplicativo(400, "formula_non_valida", "La formula selezionata prevede un solo accesso.")
+
+    riepilogo = {
+        "formula": formula, "etichetta_formula": FORMULE[formula][0], "posti": posti,
+        "audioguide": audioguide, "accessi": accessi, **importi(formula, posti, audioguide),
+    }
+    return riepilogo, mostra_id
+
+
+def preventivo(dati):
+    """Mostra il totale previsto senza riservare posti."""
+    riepilogo, _ = _calcola_prenotazione(dati, intero_positivo(dati.get("sessione_id"), "sessione_id"))
+    return riepilogo
+
+
 def prenota(dati):
-    """Conferma i posti solo dopo il commit della prenotazione."""
-    # Il vecchio campo visita_id indicava un appuntamento, oggi chiamato sessione.
+    """Ricalcola disponibilità e totale e conferma entrambi gli accessi con un solo commit."""
     campo = "sessione_id" if "sessione_id" in dati else "visita_id"
     sessione_id = intero_positivo(dati.get(campo), campo)
     if "sessione_id" in dati and "visita_id" in dati:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia un solo identificativo della sessione.")
-    posti = intero_positivo(dati.get("posti"), "posti")
     nome = testo_obbligatorio(dati, "nome", 120)
     email = _email_normalizzata(dati)
     codice = secrets.token_urlsafe(16)
 
     try:
         with transazione_scrittura():
-            sessione, occupati = sessione_con_disponibilita(sessione_id)
-            adesso = ora_utc()
-            if sessione.inizio_utc <= adesso:
-                raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
-            if posti > sessione.capienza - occupati:
-                raise ErroreApplicativo(
-                    409, "posti_insufficienti", "I posti richiesti non sono più disponibili."
-                )
+            riepilogo, mostra_id = _calcola_prenotazione(dati, sessione_id)
+            totale = dati.get("totale_cent", riepilogo["totale_cent"])
+            if type(totale) is not int or totale != riepilogo["totale_cent"]:
+                raise ErroreApplicativo(409, "totale_modificato", "Il totale è cambiato. Aggiorna il riepilogo.")
             db.session.add(Prenotazione(
-                sessione_id=sessione_id,
-                nome=nome,
-                email=email,
-                posti=posti,
-                codice_hash=hash_codice(codice),
-                creata_il=adesso,
+                sessione_id=sessione_id, sessione_mostra_id=mostra_id,
+                nome=nome, email=email, codice_hash=hash_codice(codice), creata_il=ora_utc(),
+                **{campo: riepilogo[campo] for campo in (
+                    "formula", "posti", "audioguide", "prezzo_persona_cent", "prezzo_audioguida_cent", "totale_cent",
+                )},
             ))
     except IntegrityError as errore:
-        # Il vincolo UNIQUE protegge anche da un'eventuale collisione del codice.
         if getattr(errore.orig, "sqlite_errorcode", None) != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
             raise
         raise ErroreApplicativo(
             503, "codice_indisponibile", "Impossibile assegnare un codice. Riprova tra poco."
         ) from errore
-    return {"codice": codice, campo: sessione_id, "posti": posti}
+    return {"codice": codice, campo: sessione_id, **riepilogo, "messaggio_pagamento": MESSAGGIO_PAGAMENTO}
 
 
 def annulla(dati):
@@ -186,7 +300,7 @@ def annulla(dati):
     with transazione_scrittura():
         query = (
             select(Prenotazione, Sessione.inizio_utc)
-            .join(Sessione)
+            .join(Sessione, Sessione.id == Prenotazione.sessione_id)
             .where(Prenotazione.codice_hash == hash_codice(codice), Prenotazione.email == email)
         )
         riga = db.session.execute(query).one_or_none()
@@ -265,6 +379,8 @@ def modifica_appuntamento_legacy(visita_id, dati):
     valori = _campi_appuntamento_legacy(dati, parziale=True)
     with transazione_scrittura():
         visita, occupati = sessione_con_disponibilita(visita_id)
+        if visita.visita.modalita != "autonoma":
+            raise ErroreApplicativo(409, "sessione_specializzata", "Modifica questa sessione dal calendario del gestionale.")
         verifica_modifica_sessione(visita, occupati, valori)
         campi_comuni = valori.keys() & {"titolo", "descrizione"}
         if campi_comuni:
@@ -277,48 +393,49 @@ def modifica_appuntamento_legacy(visita_id, dati):
         return rappresenta_appuntamento_legacy(visita, occupati)
 
 
+def rappresenta_prenotazione(prenotazione):
+    """Mostra gli importi registrati al momento della conferma."""
+    accessi = [dettaglio_accesso(db.session.get(Sessione, prenotazione.sessione_id))]
+    if prenotazione.sessione_mostra_id:
+        accessi.append(dettaglio_accesso(db.session.get(Sessione, prenotazione.sessione_mostra_id)))
+    return {
+        "id": prenotazione.id, "nome": prenotazione.nome, "email": prenotazione.email,
+        "posti": prenotazione.posti, "formula": prenotazione.formula, "audioguide": prenotazione.audioguide,
+        "etichetta_formula": FORMULE.get(prenotazione.formula, ("Storica",))[0],
+        "totale_cent": prenotazione.totale_cent, "accessi": accessi,
+        "stato": "annullata" if prenotazione.annullata_il else "attiva",
+        "creata_il": data_iso(prenotazione.creata_il),
+    }
+
+
 def elenco_prenotazioni(sessione_id):
-    """Restituisce le prenotazioni attive e annullate per una sessione."""
+    """Restituisce anche le prenotazioni che abbinano una mostra."""
     if db.session.get(Sessione, sessione_id) is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
-    query = (
-        select(Prenotazione)
-        .where(Prenotazione.sessione_id == sessione_id)
-        .order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
-    )
-    return [
-        {
-            "id": prenotazione.id,
-            "nome": prenotazione.nome,
-            "email": prenotazione.email,
-            "posti": prenotazione.posti,
-            "stato": "annullata" if prenotazione.annullata_il else "attiva",
-            "creata_il": data_iso(prenotazione.creata_il),
-        }
-        for prenotazione in db.session.scalars(query)
-    ]
+    query = select(Prenotazione).where(prenotazioni_della_sessione(sessione_id))
+    query = query.order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
+    return [rappresenta_prenotazione(prenotazione) for prenotazione in db.session.scalars(query)]
 
 
 def indicatori_dashboard():
-    """Calcola gli indicatori delle visite future da un'unica lettura SQLite."""
-    query = (
-        select(Sessione.capienza, func.count(Prenotazione.id), func.coalesce(func.sum(Prenotazione.posti), 0))
-        .outerjoin(Prenotazione, and_(
-            Prenotazione.sessione_id == Sessione.id,
-            Prenotazione.annullata_il.is_(None),
-        ))
-        .where(Sessione.inizio_utc > ora_utc())
-        .group_by(Sessione.id, Sessione.capienza)
-    )
-    righe = db.session.execute(query).all()
+    """Conta ogni partecipante e importo una sola volta, anche nei pacchetti."""
+    adesso = ora_utc()
+    sessioni_future = select(Sessione.id).where(Sessione.inizio_utc > adesso)
+    query = select(
+        func.count(), func.coalesce(func.sum(Prenotazione.posti), 0),
+        func.coalesce(func.sum(Prenotazione.totale_cent), 0), func.coalesce(func.sum(Prenotazione.audioguide), 0),
+    ).where(Prenotazione.sessione_id.in_(sessioni_future), Prenotazione.annullata_il.is_(None))
+    prenotazioni, partecipanti, totale, audioguide = db.session.execute(query).one()
+    righe = db.session.execute(
+        select(Sessione.capienza, posti_attivi_sessione()).where(Sessione.inizio_utc > adesso)
+    ).all()
     capienza = sum(riga[0] for riga in righe)
-    posti = sum(riga[2] for riga in righe)
+    accessi = sum(riga[1] for riga in righe)
     return {
-        "visite_future": len(righe),
-        "prenotazioni_attive": sum(riga[1] for riga in righe),
-        "posti_prenotati": posti,
-        "posti_totali": capienza,
-        "tasso_occupazione": round(posti / capienza * 100, 1) if capienza else None,
+        "visite_future": len(righe), "prenotazioni_attive": prenotazioni,
+        "posti_prenotati": partecipanti, "posti_totali": capienza,
+        "tasso_occupazione": round(accessi / capienza * 100, 1) if capienza else None,
+        "totale_previsto_cent": totale, "audioguide": audioguide,
     }
 
 

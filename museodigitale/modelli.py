@@ -22,9 +22,35 @@ class Visita(db.Model):
     titolo: Mapped[str] = mapped_column(db.String(120))
     descrizione: Mapped[str] = mapped_column(db.String(2000))
     categoria: Mapped[str] = mapped_column(db.String(60), default="Patrimonio marittimo")
-    durata_minuti: Mapped[int] = mapped_column(default=60)
-    capienza_predefinita: Mapped[int] = mapped_column(default=25)
+    durata_minuti: Mapped[int] = mapped_column(default=75)
+    capienza_predefinita: Mapped[int] = mapped_column(default=40)
+    modalita: Mapped[str] = mapped_column(db.String(12), default="autonoma", server_default="autonoma")
     codice_demo: Mapped[str | None] = mapped_column(db.String(48), unique=True)
+
+
+class Guida(db.Model):
+    """Persona assegnabile a una sessione guidata."""
+
+    __tablename__ = "guide"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(db.String(120))
+    attiva: Mapped[bool] = mapped_column(default=True)
+
+
+class MostraTemporanea(db.Model):
+    """Periodo espositivo nella sala temporanea. Titolo e descrizione sono nella visita."""
+
+    __tablename__ = "mostre_temporanee"
+    __table_args__ = (
+        CheckConstraint("data_fine >= data_inizio", name="periodo_mostra_valido"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    visita_id: Mapped[int] = mapped_column(ForeignKey("visite.id", ondelete="RESTRICT"), unique=True)
+    data_inizio: Mapped[date]
+    data_fine: Mapped[date]
+    visita: Mapped[Visita] = relationship()
 
 
 class Programmazione(db.Model):
@@ -46,6 +72,8 @@ class Programmazione(db.Model):
     giorno_mese: Mapped[int | None]
     fasce_orarie: Mapped[list[str]] = mapped_column(db.JSON)
     capienza: Mapped[int]
+    durata_minuti: Mapped[int] = mapped_column(default=75, server_default="75")
+    guida_id: Mapped[int | None] = mapped_column(ForeignKey("guide.id", ondelete="RESTRICT"))
     visita: Mapped[Visita] = relationship()
 
 
@@ -55,6 +83,7 @@ class Sessione(db.Model):
     __tablename__ = "sessioni"
     __table_args__ = (
         UniqueConstraint("visita_id", "inizio_utc", name="sessione_univoca"),
+        Index("ix_sessioni_guida_inizio", "guida_id", "inizio_utc"),
         CheckConstraint("typeof(capienza) = 'integer' AND capienza > 0", name="capienza_positiva"),
     )
 
@@ -64,21 +93,32 @@ class Sessione(db.Model):
         ForeignKey("programmazioni.id", ondelete="RESTRICT"), index=True
     )
     inizio_utc: Mapped[datetime] = mapped_column(index=True)
+    ereditata: Mapped[bool] = mapped_column(default=False, server_default="0")
     capienza: Mapped[int]
+    durata_minuti: Mapped[int] = mapped_column(default=75, server_default="75")
+    guida_id: Mapped[int | None] = mapped_column(ForeignKey("guide.id", ondelete="RESTRICT"))
     visita: Mapped[Visita] = relationship()
 
 
 class Prenotazione(db.Model):
-    """Posti per una sessione precisa. L'annullamento conserva lo storico."""
+    """Posti per una sessione e per l’eventuale accesso abbinato. L'annullamento conserva lo storico."""
 
     __tablename__ = "prenotazioni"
     __table_args__ = (
         CheckConstraint("typeof(posti) = 'integer' AND posti > 0", name="posti_positivi"),
         Index("ix_prenotazioni_sessione_annullamento", "sessione_id", "annullata_il"),
+        Index("ix_prenotazioni_mostra_annullamento", "sessione_mostra_id", "annullata_il"),
+        CheckConstraint("audioguide >= 0 AND audioguide <= posti", name="audioguide_valide"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     sessione_id: Mapped[int] = mapped_column(ForeignKey("sessioni.id", ondelete="RESTRICT"))
+    sessione_mostra_id: Mapped[int | None] = mapped_column(ForeignKey("sessioni.id", ondelete="RESTRICT"))
+    formula: Mapped[str] = mapped_column(db.String(28), default="storica", server_default="storica")
+    audioguide: Mapped[int] = mapped_column(default=0, server_default="0")
+    prezzo_persona_cent: Mapped[int | None]
+    prezzo_audioguida_cent: Mapped[int | None]
+    totale_cent: Mapped[int | None]
     nome: Mapped[str] = mapped_column(db.String(120))
     email: Mapped[str] = mapped_column(db.String(254))
     posti: Mapped[int]

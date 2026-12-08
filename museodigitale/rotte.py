@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, pianificazione, servizi
+from . import autenticazione, museo, pianificazione, servizi
 
 pagine = Blueprint("pagine", __name__)
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -160,6 +160,7 @@ def _elenco_esperienze():
     return pianificazione.elenco_esperienze(
         pagina=_pagina_richiesta(), ricerca=request.args.get("q", "").strip(),
         categoria=request.args.get("categoria", ""), data=request.args.get("data"),
+        modalita=request.args.get("modalita", ""),
     )
 
 
@@ -176,7 +177,7 @@ def date_pubbliche(visita_id):
 @api.get("/esperienze/<int:visita_id>/sessioni")
 def sessioni_pubbliche(visita_id):
     return jsonify(pianificazione.elenco_sessioni(
-        pagina=_pagina_richiesta(), visita_id=visita_id, data=request.args.get("data")
+        pagina=_pagina_richiesta(), visita_id=visita_id, data=request.args.get("data"), pubbliche=True
     ))
 
 
@@ -197,11 +198,12 @@ def aggiorna_esperienza(visita_id):
 
 @admin.get("/sessioni")
 def sessioni_admin():
-    visita = request.args.get("visita_id")
-    visita_id = pianificazione.id_query(visita) if visita is not None else None
+    visita_id = _id_filtro("visita_id")
     return jsonify(pianificazione.elenco_sessioni(
         pagina=_pagina_richiesta(), visita_id=visita_id,
         data=request.args.get("data"), periodo=request.args.get("periodo", "future"),
+        modalita=request.args.get("modalita", ""), guida_id=_id_filtro("guida_id"),
+        stato=request.args.get("stato", ""),
     ))
 
 
@@ -240,3 +242,85 @@ def aggiorna_programmazione(regola_id):
 @admin.post("/programmazioni/<int:regola_id>/genera")
 def genera_programmazione(regola_id):
     return jsonify(pianificazione.rigenera_programmazione(regola_id))
+
+
+def _id_filtro(campo):
+    valore = request.args.get(campo)
+    return pianificazione.id_query(valore) if valore else None
+
+
+@api.get("/listino")
+def listino_pubblico():
+    return jsonify(servizi.listino())
+
+
+@api.get("/sessioni")
+def sessioni_del_giorno():
+    giorno = pianificazione.leggi_data(request.args.get("data")).isoformat()
+    return jsonify(pianificazione.elenco_sessioni(
+        pagina=_pagina_richiesta(), data=giorno, modalita=request.args.get("modalita", ""), pubbliche=True,
+    ))
+
+
+@api.get("/sessioni/<int:sessione_id>/abbinamenti")
+def mostre_abbinabili(sessione_id):
+    return jsonify(pianificazione.abbinamenti(sessione_id))
+
+
+@api.post("/preventivo")
+def preventivo_pubblico():
+    return jsonify(servizi.preventivo(corpo_json()))
+
+
+@api.get("/mostre")
+def mostre_pubbliche():
+    giorno = request.args.get("data")
+    mostre = museo.mostre()
+    if giorno:
+        giorno = pianificazione.leggi_data(giorno).isoformat()
+        mostre = [mostra for mostra in mostre if mostra["data_inizio"] <= giorno <= mostra["data_fine"]]
+    return jsonify(mostre)
+
+
+@admin.get("/guide")
+def guide_admin():
+    return jsonify(museo.guide())
+
+
+@admin.post("/guide")
+def nuova_guida():
+    return jsonify(museo.salva_guida(corpo_json())), 201
+
+
+@admin.patch("/guide/<int:guida_id>")
+def aggiorna_guida(guida_id):
+    return jsonify(museo.salva_guida(corpo_json(), guida_id))
+
+
+@admin.get("/mostre")
+def mostre_admin():
+    return jsonify(museo.mostre())
+
+
+@admin.post("/mostre")
+def nuova_mostra():
+    return jsonify(museo.salva_mostra(corpo_json())), 201
+
+
+@admin.patch("/mostre/<int:mostra_id>")
+def aggiorna_mostra(mostra_id):
+    return jsonify(museo.salva_mostra(corpo_json(), mostra_id))
+
+
+@admin.get("/prenotazioni")
+def prenotazioni_filtrate():
+    return jsonify(pianificazione.prenotazioni_filtrate(
+        pagina=_pagina_richiesta(), da=request.args.get("da"), a=request.args.get("a"),
+        formula=request.args.get("formula"), sessione_id=_id_filtro("sessione_id"),
+        stato=request.args.get("stato"),
+    ))
+
+
+@admin.get("/audioguide")
+def audioguide_del_giorno():
+    return jsonify(pianificazione.audioguide_giorno(request.args.get("data")))

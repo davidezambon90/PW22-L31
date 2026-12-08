@@ -84,3 +84,46 @@ def test_migrazione_incoerente_annulla_le_modifiche(tmp_path):
     with closing(sqlite3.connect(percorso)) as connessione:
         assert connessione.execute("SELECT COUNT(*) FROM prenotazioni").fetchone()[0] == 2
         assert not connessione.execute("SELECT name FROM sqlite_master WHERE name='sessioni'").fetchall()
+
+
+def test_migrazione_schema_sessioni_preserva_programmazione_e_importi_ignoti(tmp_path):
+    from pathlib import Path
+
+    percorso = tmp_path / "versione_precedente.sqlite3"
+    schema = Path(__file__).with_name("dati") / "schema_1d74686.sql"
+    hash_codice = hashlib.sha256(CODICE.encode()).hexdigest()
+    with closing(sqlite3.connect(percorso)) as connessione, connessione:
+        connessione.executescript(schema.read_text())
+        connessione.execute("INSERT INTO visite VALUES (21, 'Rotte', 'Carte', 'Cartografia', 80, 31, NULL)")
+        connessione.execute("""
+            INSERT INTO programmazioni
+            VALUES (25, 21, '2099-12-20', '2099-12-20', 'singola', '[]', NULL, '["10:00"]', 31)
+        """)
+        connessione.execute("INSERT INTO sessioni VALUES (41, 21, 25, '2099-12-20 09:00:00.000000', 31)")
+        connessione.execute("INSERT INTO amministratori VALUES (9, 'titolare', 'hash-preesistente')")
+        for identificativo, stato, digest in [(11, None, hash_codice), (12, "2035-06-01 11:00:00", "f" * 64)]:
+            connessione.execute("INSERT INTO prenotazioni VALUES (?, 41, 'Ada', 'ada@example.org', 2, ?, '2035-06-01 10:00:00', ?)",
+                                (identificativo, digest, stato))
+
+    app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
+    runner = app.test_cli_runner()
+    assert "migrate-db" in runner.invoke(args=["init-db"]).output
+    esito = runner.invoke(args=["migrate-db"])
+    assert esito.exit_code == 0, (esito.output, esito.exception)
+    assert "già aggiornato" in runner.invoke(args=["migrate-db"]).output
+    with app.app_context():
+        sessione = db.session.get(Sessione, 41)
+        assert sessione.programmazione_id == 25 and sessione.ereditata
+        assert sessione.capienza == 31 and sessione.durata_minuti == 80
+        assert db.session.get(Amministratore, 9).password_hash == "hash-preesistente"
+        attiva, cancellata = db.session.scalars(select(Prenotazione).order_by(Prenotazione.id)).all()
+        assert attiva.codice_hash == hash_codice and attiva.annullata_il is None
+        assert cancellata.annullata_il is not None
+        assert all(p.formula == "storica" and p.audioguide == 0 and p.totale_cent is None for p in (attiva, cancellata))
+    copia, = tmp_path.glob("versione_precedente.backup-*.sqlite3")
+    with closing(sqlite3.connect(copia)) as connessione:
+        assert len(connessione.execute("SELECT id FROM prenotazioni").fetchall()) == 2
+        assert "formula" not in {riga[1] for riga in connessione.execute("PRAGMA table_info(prenotazioni)")}
+    client = app.test_client()
+    assert client.get("/api/esperienze/21/date").json == []
+    assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200
