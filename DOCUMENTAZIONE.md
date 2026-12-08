@@ -392,3 +392,164 @@ Le regole generano sessioni entro una finestra finita. Gli appuntamenti sono mod
 Il primo controllo Chromium a 390×844 ha rilevato che le etichette visuali della tabella impilata entravano nel nome accessibile delle celle. La correzione usa etichette supplementari con `aria-hidden` e il collaudo è stato ripetuto. Le quattro catture sono in [docs/screenshot](docs/screenshot).
 
 Il collaudo è stato eseguito su Linux Cloud. La configurazione Compose è stata verificata per la porta 8080. Per l’esecuzione di prova è stata usata la porta host 18083 e per la build è stata fornita la CA del proxy tramite un segreto temporaneo BuildKit. Le istruzioni Windows descrivono l’aggiornamento Docker Desktop con conservazione del volume.
+
+## Evoluzione finale – Servizi museali e prenotazione combinata
+
+### Processo aziendale e scelte
+
+Museo Atlante offre accesso autonomo alla collezione permanente, percorsi guidati e una sala temporanea. La biglietteria accoglie il referente, consegna eventuali dispositivi audio e riscuote l’importo previsto il giorno della visita. Il personale consulta le prenotazioni del giorno e il numero di dispositivi da preparare per ciascuna fascia.
+
+Il visitatore può partire dalla data, con disponibilità e tariffe degli ingressi, o dalle esperienze. La formula tariffaria determina quali accessi selezionare. La prenotazione conserva un referente per il gruppo da una a dieci persone. Gli importi e la conferma arrivano dal backend. Il sito usa lo stile già approvato. Le aggiunte all’interfaccia sono controlli di catalogo, riepilogo, filtri gestionali e sezioni per guide, mostre e prenotazioni.
+
+L’architettura resta Flask con Flask-SQLAlchemy, SQLite, template Jinja e JavaScript vanilla. Il modulo `museo.py` gestisce le regole della sala e delle guide, `pianificazione.py` riusa calendario e ricorrenze, `servizi.py` calcola il listino e conferma i posti. L’avvio usa un container Compose con volume persistente o l’ambiente virtuale Python.
+
+### Relazioni e invarianti
+
+```mermaid
+erDiagram
+    VISITE ||--o{ SESSIONI : offre
+    VISITE ||--o{ PROGRAMMAZIONI : pianifica
+    VISITE ||--o| MOSTRE_TEMPORANEE : descrive
+    PROGRAMMAZIONI o|--o{ SESSIONI : genera
+    GUIDE o|--o{ SESSIONI : conduce
+    GUIDE o|--o{ PROGRAMMAZIONI : prevista
+    SESSIONI ||--o{ PRENOTAZIONI : accesso_principale
+    SESSIONI o|--o{ PRENOTAZIONI : accesso_abbinato
+    VISITE {
+        int id PK
+        string modalita
+        string titolo
+        string descrizione
+        int durata_minuti
+        int capienza_predefinita
+        string codice_demo UK
+    }
+    MOSTRE_TEMPORANEE {
+        int id PK
+        int visita_id FK
+        date data_inizio
+        date data_fine
+    }
+    GUIDE {
+        int id PK
+        string nome
+        bool attiva
+    }
+    PROGRAMMAZIONI {
+        int id PK
+        int visita_id FK
+        int guida_id FK
+        int durata_minuti
+        int capienza
+        string frequenza
+    }
+    SESSIONI {
+        int id PK
+        int visita_id FK
+        int programmazione_id FK
+        int guida_id FK
+        datetime inizio_utc
+        int durata_minuti
+        int capienza
+        bool ereditata
+    }
+    PRENOTAZIONI {
+        int id PK
+        int sessione_id FK
+        int sessione_mostra_id FK
+        string formula
+        int posti
+        int audioguide
+        int prezzo_persona_cent
+        int prezzo_audioguida_cent
+        int totale_cent
+        string codice_hash UK
+        datetime annullata_il
+    }
+```
+
+- La collezione permanente usa la modalità autonoma. Le fasce rappresentano l’orario di ingresso e la durata da 60 a 90 minuti è indicativa. Il valore iniziale è 75 minuti con 40 posti.
+- Una visita guidata ha una guida attiva, durata propria e capienza predefinita 15, configurabile fino a 20. Si verifica `inizio_A < fine_B AND fine_A > inizio_B` sugli istanti UTC. Due visite consecutive possono usare la stessa guida. Prima di disattivarla, si riassegnano le sessioni future.
+- La mostra riusa la tipologia per titolo, descrizione e calendario. Il periodo di occupazione della sala comprende apertura e chiusura. La mostra successiva può aprire il giorno dopo. Le sessioni devono appartenere al periodo e offrono 20 posti di default. Lo spostamento del periodo deve conservare tutte le fasce già programmate.
+- La generazione delle ricorrenze controlla sotto lock sia le sessioni già confermate sia quelle aggiunte nella stessa operazione. Un conflitto annulla tutte le scritture del lotto. Le sessioni materializzate mantengono le proprie caratteristiche quando cambia la regola.
+- L’audioguida è un dispositivo fisico con cuffie, consegnato alla biglietteria. Si può richiedere da zero al numero di partecipanti per le formule con museo autonomo. La disponibilità dei dispositivi non è gestita come inventario.
+
+### Transazione di prenotazione
+
+```mermaid
+sequenceDiagram
+    actor V as Visitatore
+    participant A as API Flask
+    participant D as SQLite
+    V->>A: Formula, partecipanti e orari
+    A-->>V: Riepilogo e totale previsto
+    V->>A: Conferma con referente e totale
+    A->>D: BEGIN IMMEDIATE
+    A->>D: Verifica accesso principale e accesso abbinato
+    A->>A: Verifica formula, intervalli e importi
+    alt Entrambi gli accessi disponibili
+        A->>D: Un inserimento con una o due chiavi di sessione
+        A->>D: COMMIT
+        A-->>V: Codice e pagamento in loco
+    else Accesso completo o dati non validi
+        A->>D: ROLLBACK
+        A-->>V: Esito senza prenotazione parziale
+    end
+```
+
+Un pacchetto contiene una sola prenotazione. La sessione principale è l’accesso al museo, seguito da una mostra nello stesso giorno di Roma. Per una guida, la prima fascia compatibile della mostra inizia dopo l’intera durata effettiva più 15 minuti. Per l’ingresso autonomo si usa la permanenza indicativa. Il preventivo non riserva i posti. La conferma rilegge disponibilità e prezzo nella stessa scrittura SQLite. L’annullamento, prima del primo accesso, libera entrambe le sessioni aggiornando il solo stato della prenotazione. La dashboard conta una volta i partecipanti e l’importo, mentre il tasso di occupazione usa tutti i posti impegnati nelle sessioni, incluse entrambe le componenti del pacchetto.
+
+### Tariffe e pagamento
+
+| Formula | Prezzo a persona |
+| --- | ---: |
+| Museo autonomo | 12 € |
+| Museo guidato | 18 € |
+| Solo mostra | 10 € |
+| Museo autonomo + mostra | 19 € |
+| Museo guidato + mostra | 24 € |
+
+L’audioguida costa 2 € per dispositivo per le formule compatibili. Il server salva prezzo unitario della formula, prezzo dell’accessorio e totale in centesimi. La dashboard indica l’**importo previsto** per le prenotazioni future attive con prezzo registrato. La conferma espone codice, formula, accessi, persone, dispositivi e importo da pagare in loco. La riserva online e il pagamento alla biglietteria sono due attività distinte.
+
+### API aggiunte e variazioni
+
+| Metodo e percorso | Contratto |
+| --- | --- |
+| `GET /api/listino` | Formule, prezzi unitari, modalità e compatibilità audioguida. |
+| `GET /api/sessioni` | Sessioni future del giorno obbligatorio `data`, con filtri `modalita` e `pagina`. |
+| `GET /api/sessioni/{id}/abbinamenti` | Fasce della mostra compatibili per l’accesso indicato. |
+| `POST /api/preventivo` | Calcola il riepilogo per `formula`, `sessione_id`, eventuale `sessione_mostra_id`, `posti` e `audioguide`. |
+| `GET /api/mostre` | Mostre e periodi espositivi, filtrabili per `data`. |
+| `GET /api/admin/guide` | Anagrafica delle guide. |
+| `POST /api/admin/guide` | Crea una guida da nome e stato. |
+| `PATCH /api/admin/guide/{id}` | Modifica l’anagrafica o disattiva la guida. |
+| `GET /api/admin/mostre` | Elenca le mostre della sala temporanea. |
+| `POST /api/admin/mostre` | Crea una mostra e la relativa voce di catalogo. |
+| `PATCH /api/admin/mostre/{id}` | Modifica titolo, descrizione, periodo o capienza predefinita. |
+| `GET /api/admin/prenotazioni` | Registro paginato con filtri `da`, `a`, `formula`, `sessione_id` e `stato`. Il periodo si riferisce all’accesso principale. |
+| `GET /api/admin/audioguide` | Totale e dettaglio per fascia per il giorno locale `data`. |
+
+`POST /api/prenotazioni` riceve i campi del preventivo più `nome`, `email` ed eventualmente `totale_cent` del preventivo. Il server ricalcola l’importo e restituisce codice, accessi e avviso di pagamento in loco. Il vecchio identificativo `visita_id` resta un alias dell’accesso singolo. Le API di sessioni e programmazioni ricevono `durata_minuti` e `guida_id` e applicano i controlli in base alla modalità. L’elenco amministrativo delle sessioni filtra anche per modalità, guida e disponibilità. Il registro e il dettaglio di sessione mostrano importo e audioguide. Le scritture amministrative richiedono sessione e CSRF.
+
+### Migrazione e seed
+
+`migrate-db` riconosce le due strutture precedenti e apre un backup SQLite prima di modificare lo schema. Per lo schema a sessioni aggiunge tabelle e colonne senza ricreare i record. Mantiene account, password hash, ID, programmazioni, capienze, date e codici. Le esperienze precedenti sono trattate come tematiche e le loro sessioni sono importate nello storico, anche se datate nel futuro. Una sessione futura importata può essere riaperta dal calendario completando l’assegnazione della guida e la capienza, nel rispetto delle prenotazioni già registrate. Le formule storiche usano `storica`, zero audioguide e importi nulli, quindi non incrementano l’importo previsto. La seconda esecuzione riconosce lo schema aggiornato.
+
+Il seed v2 usa una sigla propria e riusa i 14 tipi tematici con marcatore v1 se presenti. Le nuove regole materializzano ingressi validi e le prenotazioni v2 vengono aggiunte alle nuove sessioni. Il marcatore della collezione evita doppi caricamenti. Le date partono dalla prima finestra disponibile di 42 giorni per la sala, considerando le mostre già inserite. Il seme fisso genera i gruppi, le audioguide e i codici fittizi. Il comando non elimina prenotazioni manuali e il database demo si può caricare esplicitamente con `docker compose exec app flask --app museodigitale seed-demo`.
+
+### Limiti e sviluppi futuri
+
+SQLite serializza le scritture e il prototipo usa una sola istanza applicativa. I limiti riproducibili sono un anno per regola, 12 fasce per regola e 180 orari materializzabili. La sala temporanea e le guide hanno controlli di compatibilità dedicati. Il pagamento online, l’audioguida su smartphone e il monitoraggio dei dispositivi fisici sono sviluppi futuri da valutare nel contesto della relazione L-31.
+
+### Collaudo eseguito sull’evoluzione finale
+
+| Verifica | Esito |
+| --- | --- |
+| Suite automatica | **75 test superati, 0 falliti, 0 saltati** con Python 3.12.14 e pytest 9.2.0. Il risultato include prove di sovrapposizione e concorrenza per le guide, concorrenza su due componenti, atomicità, annullamento, prezzi storici, migrazione e seed. |
+| Chromium | Flusso con ricerca per giorno, pacchetto museo autonomo + mostra, gruppo da tre persone, due audioguide, preventivo di 61 €, copia del codice e annullamento. Verificati anche gestione guide e mostre, programmazione guidata settimanale, registro, importi e audioguide per giorno. |
+| Viewport Chromium | 1536×864 a fattore di scala del dispositivo 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. I controlli verificati erano visibili e non producevano overflow orizzontale. I primi tentativi del registro hanno richiesto di specificare meglio due selettori nel collaudo; il flusso aggiornato è stato rieseguito per intero. |
+| Docker Compose | Schema nuovo e seed manuale idempotente. Migrazione e seconda esecuzione su un volume alimentato da un database del commit `1d74686`, con dati demo precedenti e due prenotazioni aggiunte tramite le vecchie API. Verificati backup, conservazione delle sessioni e degli importi ignoti, riuso delle tipologie, chiavi esterne, accesso con l’account precedente e annullamento con un codice precedente. |
+| Dataset di prova | 14 esperienze guidate, 5 guide, 3 mostre, 124 sessioni future, 6 passate e 181 prenotazioni. Le verifiche coprono i cinque tipi di formula, saturazione, gruppi fino a dieci, quantità diverse di audioguide e assenza di conflitti. |
+| Controlli complementari | `node --check` e `pip check` superati. Verificate 38 coppie metodo–percorso contro la mappa Flask e resi in Chromium tutti e sette i diagrammi della documentazione. |
+
+Il collaudo Docker è stato eseguito su Linux Cloud. Compose ha confermato il solo container applicativo, il volume SQLite e la porta predefinita 8080. Per la prova in Cloud sono state usate la porta host 18083 e una CA temporanea del proxy, fornita alla build come segreto. Le procedure PowerShell per Docker Desktop, il backup e il seed sono nel README. Le catture del collaudo sono in [docs/screenshot](docs/screenshot).
