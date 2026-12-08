@@ -3,66 +3,131 @@
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
 {% endblock %}
 {% block navigazione %}
-  <a href="{{ url_for('pagine.amministrazione') }}">Amministrazione</a>
+  <nav class="nav-pubblica" aria-label="Navigazione principale">
+    <a href="#museo">Il museo</a>
+    <a href="#visite">Visite</a>
+    <a href="#annulla">Annulla prenotazione</a>
+  </nav>
+  <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 19v-2a7 5 0 0 1 14 0v2"/></svg>
+    <span>Amministrazione</span>
+  </a>
 {% endblock %}
 {% block contenuto %}
-  <section class="introduzione">
-    <h1>Visite al museo</h1>
-    <p>Consulta gli appuntamenti e prenota i posti per la tua visita.</p>
+  <section class="eroe" aria-labelledby="titolo-eroe">
+    <img class="eroe-foto" src="{{ url_for('static', filename='media/modello-navale.webp') }}" width="1536" height="1024" alt="">
+    <div class="contenitore eroe-corpo">
+      <p class="soprattitolo"><span></span> Genova · Museo marittimo</p>
+      <h1 id="titolo-eroe">Museo Atlante</h1>
+      <p class="eroe-sottotitolo">Storie di viaggi, scienza e scoperte</p>
+      <p class="eroe-descrizione">Dalle carte nautiche alle navi di domani. Esplora la storia del mare attraverso le visite del museo.</p>
+      <a class="pulsante oro" href="#visite">Esplora le visite <span aria-hidden="true">→</span></a>
+    </div>
   </section>
-  <div class="catalogo">
-    <section aria-labelledby="titolo-visite">
-      <h2 id="titolo-visite">Prossime visite</h2>
-      <p id="stato-visite" role="status">Caricamento delle visite…</p>
-      <div id="elenco-visite" class="elenco"></div>
+
+  <section class="contenitore museo" id="museo" aria-labelledby="titolo-museo">
+    <div class="museo-testo">
+      <p class="soprattitolo"><span></span> Il museo</p>
+      <h2 id="titolo-museo">Il mare raccontato<br> da Genova</h2>
+      <p>Carte, modelli navali e strumenti di bordo raccontano come le persone hanno imparato a orientarsi, costruire navi e attraversare il mare.</p>
+      <ul class="temi" aria-label="Temi del museo">
+        <li>Cartografia</li><li>Navigazione</li><li>Scienza e innovazione</li>
+      </ul>
+    </div>
+    <figure class="museo-foto">
+      <img src="{{ url_for('static', filename='media/carta-nautica.webp') }}" width="1200" height="800" loading="lazy"
+           alt="Carta nautica e strumento di navigazione in ottone">
+    </figure>
+  </section>
+
+  <section class="fascia-catalogo" id="visite" aria-labelledby="titolo-visite">
+    <div class="contenitore">
+      <div class="titolo-sezione">
+        <div>
+          <p class="soprattitolo"><span></span> Programma delle visite</p>
+          <h2 id="titolo-visite">Scegli la tua visita</h2>
+        </div>
+        <p>Scegli un’esperienza e consulta i giorni e le fasce orarie disponibili.</p>
+      </div>
+      <form class="filtri" id="filtri-catalogo" role="search">
+        <div class="campo"><label for="ricerca">Titolo</label><input id="ricerca" name="q" type="search" maxlength="120" placeholder="Cerca una visita"></div>
+        <div class="campo"><label for="categoria">Categoria</label><select id="categoria" name="categoria"><option value="">Tutte le categorie</option></select></div>
+        <div class="campo"><label for="data-filtro">Data della visita</label><input id="data-filtro" name="data" type="date"></div>
+        <button type="submit">Cerca</button>
+        <button id="azzera-filtri" type="button" class="bordo">Azzera</button>
+      </form>
+      <p id="stato-visite" class="esito" role="status">Caricamento delle visite…</p>
+      <div id="elenco-visite" class="griglia-visite"></div>
+      <button id="altre-visite" class="bordo altre-visite" type="button" hidden>Mostra altre visite</button>
       <template id="modello-visita">
         <article class="scheda visita">
-          <time class="data-visita"></time>
+          <div class="testa-visita">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2Z"/></svg>
+            <span class="categoria-visita"></span>
+          </div>
           <h3></h3>
           <p class="descrizione"></p>
           <div class="azioni">
-            <p class="disponibilita"></p>
-            <button type="button" class="secondario scegli">Scegli visita</button>
+            <span class="durata-visita"></span>
+            <button type="button" class="link-pulsante scegli">Vedi date <span aria-hidden="true">↗</span></button>
           </div>
         </article>
       </template>
-    </section>
-    <div class="elenco">
-      <section class="scheda" aria-labelledby="titolo-prenota">
-        <h2 id="titolo-prenota">Prenota i posti</h2>
-        <form id="form-prenota" method="post">
-          <label for="visita">Visita</label>
-          <select id="visita" name="visita_id" required></select>
-          <label for="nome">Nome</label>
-          <input id="nome" name="nome" autocomplete="name" maxlength="120" required>
-          <label for="email-prenota">Email</label>
-          <input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required>
-          <label for="posti">Posti</label>
-          <input id="posti" name="posti" type="number" min="1" value="1" required>
-          <button type="submit" disabled>Conferma prenotazione</button>
-        </form>
-        <p id="stato-prenota" class="esito" role="status" hidden></p>
-        <div id="conferma" hidden>
-          <label for="codice-confermato">Codice di prenotazione</label>
-          <div class="azioni">
-            <input id="codice-confermato" readonly>
-            <button id="copia-codice" class="secondario" type="button">Copia codice</button>
+
+      <section id="prenotazione" class="scheda pannello-prenotazione" aria-labelledby="titolo-prenota" hidden>
+        <div class="titolo-sezione">
+          <div>
+            <p class="soprattitolo"><span></span> Prenotazione</p>
+            <h2 id="titolo-prenota" tabindex="-1"></h2>
           </div>
-          <p class="nota">Conserva il codice per annullare la prenotazione.</p>
+        </div>
+        <div class="griglia-prenotazione">
+          <div>
+            <div class="campo"><label for="giorno-visita">Giorno della visita</label><select id="giorno-visita" disabled></select></div>
+            <p id="stato-sessioni" role="status" class="esito"></p>
+            <fieldset id="scelta-sessione" hidden>
+              <legend>Fasce orarie · ora di Roma</legend>
+              <div id="fasce" class="fasce"></div>
+            </fieldset>
+            <button id="altre-sessioni" type="button" class="bordo" hidden>Mostra altri orari</button>
+          </div>
+          <div>
+            <form id="form-prenota" method="post" hidden>
+              <p id="riepilogo" class="nota"></p>
+              <div class="campo"><label for="nome">Nome e cognome</label><input id="nome" name="nome" autocomplete="name" maxlength="120" required></div>
+              <div class="campo"><label for="email-prenota">Email</label><input id="email-prenota" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+              <div class="campo"><label for="posti">Posti</label><input id="posti" name="posti" type="number" min="1" value="1" required></div>
+              <button type="submit">Conferma prenotazione</button>
+            </form>
+            <p id="stato-prenota" class="esito" role="status" hidden></p>
+            <div id="conferma" class="conferma" hidden>
+              <label for="codice-confermato">Codice di prenotazione</label>
+              <div class="azioni">
+                <input id="codice-confermato" readonly>
+                <button id="copia-codice" class="bordo" type="button">Copia codice</button>
+              </div>
+              <p class="nota">Conserva il codice per annullare la prenotazione.</p>
+            </div>
+          </div>
         </div>
       </section>
-      <section class="scheda" aria-labelledby="titolo-annulla">
-        <h2 id="titolo-annulla">Annulla una prenotazione</h2>
-        <form id="form-annulla" method="post">
-          <label for="codice-annulla">Codice di prenotazione</label>
-          <input id="codice-annulla" name="codice" minlength="22" maxlength="22" required>
-          <label for="email-annulla">Email usata per prenotare</label>
-          <input id="email-annulla" name="email" type="email" autocomplete="email" maxlength="254" required>
-          <button type="submit" class="secondario">Annulla prenotazione</button>
-        </form>
-        <p id="stato-annulla" class="esito" role="status" hidden></p>
-      </section>
+      <noscript>Attiva JavaScript per consultare le visite e gestire le prenotazioni.</noscript>
     </div>
-  </div>
-  <noscript>Attiva JavaScript per consultare le visite e gestire le prenotazioni.</noscript>
+  </section>
+
+  <section class="contenitore sezione-annulla" id="annulla" aria-labelledby="titolo-annulla">
+    <div>
+      <p class="soprattitolo"><span></span> Prenotazioni</p>
+      <h2 id="titolo-annulla">Annulla una prenotazione</h2>
+      <p>Usa il codice ricevuto e la stessa email della prenotazione. Puoi annullare fino all’inizio della visita.</p>
+    </div>
+    <div class="scheda">
+      <form id="form-annulla" method="post">
+        <div class="campo"><label for="codice-annulla">Codice di prenotazione</label><input id="codice-annulla" name="codice" minlength="22" maxlength="22" required></div>
+        <div class="campo"><label for="email-annulla">Email usata per prenotare</label><input id="email-annulla" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+        <button type="submit" class="bordo">Annulla prenotazione</button>
+      </form>
+      <p id="stato-annulla" class="esito" role="status" hidden></p>
+    </div>
+  </section>
 {% endblock %}

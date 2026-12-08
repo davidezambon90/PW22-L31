@@ -1,127 +1,244 @@
-import { formatoData, mostraEsito, richiesta } from "./api.js";
+import { mostraEsito, richiesta } from "./api.js";
 
-const elenco = document.querySelector("#elenco-visite");
-const statoVisite = document.querySelector("#stato-visite");
-const modello = document.querySelector("#modello-visita");
-const formPrenota = document.querySelector("#form-prenota");
-const formAnnulla = document.querySelector("#form-annulla");
-const selettore = formPrenota.elements.visita_id;
+const elemento = (id) => document.getElementById(id);
+const filtri = elemento("filtri-catalogo");
+const elenco = elemento("elenco-visite");
+const altreVisite = elemento("altre-visite");
+const altreSessioni = elemento("altre-sessioni");
+const selettoreGiorno = elemento("giorno-visita");
+const formPrenota = elemento("form-prenota");
+const formAnnulla = elemento("form-annulla");
 const campoPosti = formPrenota.elements.posti;
-const conferma = document.querySelector("#conferma");
-const codiceConfermato = document.querySelector("#codice-confermato");
-const statoPrenota = document.querySelector("#stato-prenota");
-const statoAnnulla = document.querySelector("#stato-annulla");
-const inviaPrenotazione = formPrenota.querySelector("button");
-let prenotazioneInCorso = false;
+const codiceConfermato = elemento("codice-confermato");
+const dataItaliana = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", year: "numeric",
+});
+const oraItaliana = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
+});
 
-/** Il limite nel modulo aiuta il visitatore. Il server ricontrolla i posti. */
-function aggiornaModulo() {
-  const massimo = selettore.selectedOptions[0]?.dataset.posti;
-  campoPosti.max = massimo || "";
-  if (massimo && Number(campoPosti.value) > Number(massimo)) campoPosti.value = massimo;
-  inviaPrenotazione.disabled = prenotazioneInCorso || !selettore.value;
+let paginaCatalogo = 1;
+let paginaSessioni = 1;
+let ricercaAttiva = new URLSearchParams();
+let visitaScelta = null;
+let sessioneScelta = null;
+let richiestaCatalogo = 0;
+let richiestaSessioni = 0;
+
+function dataLeggibile(giorno) {
+  return dataItaliana.format(new Date(giorno + "T12:00:00Z"));
+}
+
+function messaggio(errore) {
+  return errore.stato ? errore.message : "Impossibile completare la richiesta. Riprova.";
 }
 
 function aggiungiVisita(visita) {
-  const scheda = modello.content.cloneNode(true);
-  const data = scheda.querySelector("time");
-  data.dateTime = visita.inizio_utc;
-  data.textContent = formatoData.format(new Date(visita.inizio_utc));
-  scheda.querySelector("h3").textContent = visita.titolo;
-  scheda.querySelector(".descrizione").textContent = visita.descrizione;
-
-  const disponibili = visita.disponibilita;
-  scheda.querySelector(".disponibilita").textContent = disponibili
-    ? disponibili + " posti disponibili su " + visita.capienza
-    : "Esaurita · " + visita.capienza + " posti";
-  const scegli = scheda.querySelector(".scegli");
-  scegli.disabled = !disponibili;
-  scegli.addEventListener("click", () => {
-    selettore.value = visita.id;
-    aggiornaModulo();
-    formPrenota.elements.nome.focus();
-  });
-  elenco.append(scheda);
-
-  if (disponibili) {
-    const opzione = new Option(visita.titolo + " — " + data.textContent, visita.id);
-    opzione.dataset.posti = disponibili;
-    selettore.add(opzione);
-  }
+  const frammento = elemento("modello-visita").content.cloneNode(true);
+  frammento.querySelector("h3").textContent = visita.titolo;
+  frammento.querySelector(".descrizione").textContent = visita.descrizione;
+  frammento.querySelector(".categoria-visita").textContent = visita.categoria;
+  frammento.querySelector(".durata-visita").textContent = visita.durata_minuti + " min";
+  const pulsante = frammento.querySelector(".scegli");
+  pulsante.setAttribute("aria-label", "Vedi date per " + visita.titolo);
+  pulsante.addEventListener("click", () => scegliVisita(visita));
+  elenco.append(frammento);
 }
 
-async function caricaVisite() {
-  try {
-    const visite = await richiesta("/api/visite");
-    const prima = selettore.value;
+/** Una risposta superata da nuovi filtri non deve sostituire i risultati correnti. */
+async function caricaVisite(pagina = 1) {
+  const richiestaCorrente = ++richiestaCatalogo;
+  altreVisite.disabled = true;
+  if (pagina === 1) {
     elenco.replaceChildren();
-    selettore.replaceChildren(new Option("Seleziona una visita", ""));
-    visite.forEach(aggiungiVisita);
-    if ([...selettore.options].some((opzione) => opzione.value === prima)) selettore.value = prima;
-    selettore.disabled = selettore.options.length === 1;
-    aggiornaModulo();
-    mostraEsito(statoVisite, visite.length ? "" : "Al momento non ci sono visite in programma.");
-  } catch {
-    mostraEsito(statoVisite, "Impossibile caricare le visite. Aggiorna la pagina per riprovare.", true);
+    altreVisite.hidden = true;
+    mostraEsito(elemento("stato-visite"), "Caricamento delle visite…");
+  }
+  try {
+    const parametri = new URLSearchParams(ricercaAttiva);
+    parametri.set("pagina", pagina);
+    const risultato = await richiesta("/api/esperienze?" + parametri);
+    if (richiestaCorrente !== richiestaCatalogo) return;
+    paginaCatalogo = risultato.pagina;
+    risultato.elementi.forEach(aggiungiVisita);
+    altreVisite.hidden = !risultato.ha_altre;
+    const categoria = filtri.elements.categoria;
+    const selezionata = categoria.value;
+    categoria.replaceChildren(new Option("Tutte le categorie", ""));
+    for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
+    categoria.value = selezionata;
+    mostraEsito(elemento("stato-visite"), elenco.childElementCount ? "" : "Nessuna visita corrisponde alla ricerca.");
+  } catch (errore) {
+    if (richiestaCorrente === richiestaCatalogo) mostraEsito(elemento("stato-visite"), messaggio(errore), true);
+  } finally {
+    if (richiestaCorrente === richiestaCatalogo) altreVisite.disabled = false;
   }
 }
 
-selettore.addEventListener("change", aggiornaModulo);
+async function scegliVisita(visita) {
+  visitaScelta = visita;
+  sessioneScelta = null;
+  const richiestaCorrente = ++richiestaSessioni;
+  const pannello = elemento("prenotazione");
+  const titolo = elemento("titolo-prenota");
+  titolo.textContent = visita.titolo;
+  pannello.hidden = false;
+  titolo.focus({ preventScroll: true });
+  pannello.scrollIntoView({ block: "start" });
+  selettoreGiorno.replaceChildren(new Option("Caricamento dei giorni…", ""));
+  selettoreGiorno.disabled = true;
+  elemento("scelta-sessione").hidden = true;
+  altreSessioni.hidden = true;
+  formPrenota.hidden = true;
+  mostraEsito(elemento("stato-sessioni"), "");
+  mostraEsito(elemento("stato-prenota"), "");
 
-formPrenota.addEventListener("submit", async (evento) => {
+  try {
+    const giorni = await richiesta("/api/esperienze/" + visita.id + "/date");
+    if (richiestaCorrente !== richiestaSessioni) return;
+    selettoreGiorno.replaceChildren(new Option(giorni.length ? "Seleziona un giorno" : "Nessun giorno disponibile", ""));
+    for (const giorno of giorni) selettoreGiorno.add(new Option(dataLeggibile(giorno), giorno));
+    selettoreGiorno.disabled = !giorni.length;
+    const giornoFiltrato = ricercaAttiva.get("data");
+    if (giorni.includes(giornoFiltrato)) selettoreGiorno.value = giornoFiltrato;
+    if (selettoreGiorno.value) await caricaSessioni();
+    else if (!giorni.length) mostraEsito(elemento("stato-sessioni"), "Le prossime date non sono ancora in programma.");
+  } catch (errore) {
+    if (richiestaCorrente === richiestaSessioni) mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
+  }
+}
+
+function aggiungiFascia(sessione) {
+  const label = document.createElement("label");
+  label.className = "fascia";
+  const radio = document.createElement("input");
+  radio.type = "radio";
+  radio.name = "fascia";
+  radio.disabled = !sessione.disponibilita;
+  const ora = oraItaliana.format(new Date(sessione.inizio_utc));
+  const orario = document.createElement("strong");
+  orario.textContent = ora;
+  const posti = document.createElement("span");
+  posti.textContent = sessione.disponibilita
+    ? sessione.disponibilita + (sessione.disponibilita === 1 ? " posto disponibile" : " posti disponibili")
+    : "Esaurita";
+  radio.addEventListener("change", () => {
+    sessioneScelta = sessione;
+    campoPosti.max = sessione.disponibilita;
+    if (Number(campoPosti.value) > sessione.disponibilita) campoPosti.value = sessione.disponibilita;
+    elemento("riepilogo").textContent = dataLeggibile(sessione.data_locale) + " · " + ora;
+    formPrenota.hidden = false;
+    mostraEsito(elemento("stato-prenota"), "");
+  });
+  label.append(radio, orario, posti);
+  elemento("fasce").append(label);
+}
+
+/** Le fasce appartengono sempre al giorno selezionato e alla visita corrente. */
+async function caricaSessioni(pagina = 1) {
+  const richiestaCorrente = ++richiestaSessioni;
+  if (pagina === 1) {
+    elemento("fasce").replaceChildren();
+    elemento("scelta-sessione").hidden = true;
+    altreSessioni.hidden = true;
+    sessioneScelta = null;
+    formPrenota.hidden = true;
+  }
+  if (!selettoreGiorno.value) {
+    mostraEsito(elemento("stato-sessioni"), "");
+    return;
+  }
+  altreSessioni.disabled = true;
+  mostraEsito(elemento("stato-sessioni"), "Caricamento delle fasce orarie…");
+  try {
+    const parametri = new URLSearchParams({ data: selettoreGiorno.value, pagina });
+    const dati = await richiesta("/api/esperienze/" + visitaScelta.id + "/sessioni?" + parametri);
+    if (richiestaCorrente !== richiestaSessioni) return;
+    paginaSessioni = dati.pagina;
+    dati.elementi.forEach(aggiungiFascia);
+    const fasce = elemento("fasce");
+    elemento("scelta-sessione").hidden = !fasce.childElementCount;
+    altreSessioni.hidden = !dati.ha_altre;
+    let stato = "";
+    if (!fasce.childElementCount) stato = "Nessuna sessione per questo giorno.";
+    else if (!dati.ha_altre && !fasce.querySelector("input:enabled")) stato = "Tutte le sessioni di questo giorno sono esaurite.";
+    mostraEsito(elemento("stato-sessioni"), stato);
+  } catch (errore) {
+    if (richiestaCorrente === richiestaSessioni) mostraEsito(elemento("stato-sessioni"), messaggio(errore), true);
+  } finally {
+    if (richiestaCorrente === richiestaSessioni) altreSessioni.disabled = false;
+  }
+}
+
+async function inviaPrenotazione(evento) {
   evento.preventDefault();
-  if (prenotazioneInCorso) return;
-  prenotazioneInCorso = true;
-  aggiornaModulo();
+  const invia = formPrenota.querySelector("button");
+  if (invia.disabled || !sessioneScelta) return;
+  invia.disabled = true;
   const dati = Object.fromEntries(new FormData(formPrenota));
-  dati.visita_id = Number(dati.visita_id);
+  dati.sessione_id = sessioneScelta.id;
   dati.posti = Number(dati.posti);
-  mostraEsito(statoPrenota, "");
-
+  mostraEsito(elemento("stato-prenota"), "");
   try {
     const risposta = await richiesta("/api/prenotazioni", { metodo: "POST", dati });
     codiceConfermato.value = risposta.codice;
-    conferma.hidden = false;
-    mostraEsito(statoPrenota, "Prenotazione confermata.");
+    elemento("conferma").hidden = false;
+    mostraEsito(elemento("stato-prenota"), "Prenotazione confermata.");
     formPrenota.reset();
-    await caricaVisite();
+    await caricaSessioni();
   } catch (errore) {
-    mostraEsito(statoPrenota, errore.stato ? errore.message : "Impossibile verificare l’esito della richiesta.", true);
-    if (errore.stato === 409) await caricaVisite();
+    mostraEsito(elemento("stato-prenota"), messaggio(errore), true);
+    if (errore.stato === 409) await caricaSessioni();
   } finally {
-    prenotazioneInCorso = false;
-    aggiornaModulo();
+    invia.disabled = false;
   }
-});
+}
 
-document.querySelector("#copia-codice").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(codiceConfermato.value);
-    mostraEsito(statoPrenota, "Codice copiato.");
-  } catch {
-    codiceConfermato.focus();
-    codiceConfermato.select();
-    mostraEsito(statoPrenota, "Codice selezionato. Usa il comando Copia del dispositivo.");
-  }
-});
-
-formAnnulla.addEventListener("submit", async (evento) => {
+async function inviaAnnullamento(evento) {
   evento.preventDefault();
   const invia = formAnnulla.querySelector("button");
   if (invia.disabled) return;
   invia.disabled = true;
-  mostraEsito(statoAnnulla, "");
   const dati = Object.fromEntries(new FormData(formAnnulla));
-
   try {
     await richiesta("/api/prenotazioni/annullamento", { metodo: "POST", dati });
-    mostraEsito(statoAnnulla, "Prenotazione annullata.");
+    mostraEsito(elemento("stato-annulla"), "Prenotazione annullata.");
     formAnnulla.reset();
-    await caricaVisite();
+    if (dati.codice === codiceConfermato.value) {
+      elemento("conferma").hidden = true;
+      mostraEsito(elemento("stato-prenota"), "");
+    }
+    if (visitaScelta) await caricaSessioni();
   } catch (errore) {
-    mostraEsito(statoAnnulla, errore.stato ? errore.message : "Impossibile verificare l’esito della richiesta.", true);
+    mostraEsito(elemento("stato-annulla"), messaggio(errore), true);
   } finally {
     invia.disabled = false;
+  }
+}
+
+filtri.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  ricercaAttiva = new URLSearchParams(new FormData(filtri));
+  caricaVisite();
+});
+elemento("azzera-filtri").addEventListener("click", () => {
+  filtri.reset();
+  ricercaAttiva = new URLSearchParams();
+  caricaVisite();
+});
+altreVisite.addEventListener("click", () => caricaVisite(paginaCatalogo + 1));
+selettoreGiorno.addEventListener("change", () => caricaSessioni());
+altreSessioni.addEventListener("click", () => caricaSessioni(paginaSessioni + 1));
+formPrenota.addEventListener("submit", inviaPrenotazione);
+formAnnulla.addEventListener("submit", inviaAnnullamento);
+elemento("copia-codice").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(codiceConfermato.value);
+    mostraEsito(elemento("stato-prenota"), "Codice copiato.");
+  } catch {
+    codiceConfermato.focus();
+    codiceConfermato.select();
+    mostraEsito(elemento("stato-prenota"), "Codice selezionato. Usa il comando Copia del dispositivo.");
   }
 });
 

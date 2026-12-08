@@ -3,19 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block titolo %}MuseoDigitale{% endblock %}</title>
+  <meta name="theme-color" content="#183933">
+  <title>{% block titolo %}Museo Atlante · MuseoDigitale{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='media/atlante.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='stile.css') }}">
   {% block script %}{% endblock %}
 </head>
-<body>
+<body class="{% block classe_pagina %}{% endblock %}">
+  <a class="salta" href="#contenuto">Vai al contenuto</a>
   <header class="testata">
     <div class="contenitore barra">
-      <a class="marchio" href="{{ url_for('pagine.catalogo') }}">MuseoDigitale</a>
+      <a class="marchio" href="{{ url_for('pagine.catalogo') }}" aria-label="Museo Atlante, homepage">
+        <img src="{{ url_for('static', filename='media/atlante.svg') }}" alt="" width="42" height="42">
+        <span>Museo <strong>Atlante</strong></span>
+      </a>
       {% block navigazione %}{% endblock %}
     </div>
   </header>
-  <main class="contenitore">
-    {% block contenuto %}{% endblock %}
-  </main>
+  <main id="contenuto">{% block contenuto %}{% endblock %}</main>
+  <footer class="piè-pagina">
+    <div class="contenitore piede">
+      <div>
+        <a class="marchio" href="{{ url_for('pagine.catalogo') }}">
+          <img src="{{ url_for('static', filename='media/atlante.svg') }}" alt="" width="38" height="38">
+          <span>Museo <strong>Atlante</strong></span>
+        </a>
+        <p>Storie di viaggi, scienza e scoperte.</p>
+      </div>
+      <nav aria-label="Collegamenti nel footer">
+        <a href="{{ url_for('pagine.catalogo') }}#visite">Visite</a>
+        <a href="{{ url_for('pagine.catalogo') }}#annulla">Annulla prenotazione</a>
+        <a href="{{ url_for('pagine.amministrazione') }}">Amministrazione</a>
+      </nav>
+      <p class="nota-legale">Museo immaginario sviluppato con MuseoDigitale<br>Project Work universitario PW22 · Corso L-31</p>
+    </div>
+  </footer>
 </body>
 </html>

@@ -1,80 +1,243 @@
+/* Identità visiva e componenti condivisi tra sito pubblico e amministrazione. */
+@font-face {
+  font-family: "DM Sans";
+  src: url("media/dm-sans.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Fraunces;
+  src: url("media/fraunces.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
-  --carta: #f5f2ea;
-  --pannello: #fffdfa;
-  --testo: #262b26;
-  --attenuato: #545d55;
-  --bordo: #d7d9cf;
-  --verde: #244f42;
-  --verde-scuro: #18392e;
-  --errore: #8d2923;
-  font-family: system-ui, sans-serif;
+  --carta: #f7f5ef;
+  --pannello: #fffdf9;
+  --avorio: #f1eee5;
+  --testo: #25342e;
+  --attenuato: #52635a;
+  --bordo: #d9ded5;
+  --verde: #244b40;
+  --verde-scuro: #183932;
+  --verde-tenue: #e7eee8;
+  --oro: #e4c58a;
+  --oro-scuro: #886633;
+  --errore: #952f28;
+  --ombra: 0 12px 30px #213b2920;
+  --serif: Fraunces, Georgia, serif;
+  font: 16px/1.55 "DM Sans", system-ui, sans-serif;
   color: var(--testo);
   background: var(--carta);
+  scroll-behavior: smooth;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; line-height: 1.55; }
+body { margin: 0; min-width: 0; }
 [hidden] { display: none !important; }
-a { color: var(--verde); }
-:focus-visible { outline: 3px solid #9a5d17; outline-offset: 3px; }
+img, svg { display: block; max-width: 100%; }
+a { color: var(--verde); text-underline-offset: .24em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid #aa742a; outline-offset: 3px; }
+.salta { position: absolute; z-index: 3; left: 1rem; top: .8rem; transform: translateY(-180%); background: white; padding: .8rem; }
+.salta:focus { transform: none; }
+.contenitore { width: min(100% - clamp(2rem, 8vw, 9rem), 82rem); margin-inline: auto; }
+h1, h2, h3 { margin: 0; font-family: var(--serif); font-weight: 500; color: var(--verde-scuro); line-height: 1.1; }
+h1 { font-size: clamp(2.55rem, 6vw, 5.2rem); letter-spacing: -.052em; }
+h2 { font-size: clamp(2rem, 4vw, 3.45rem); letter-spacing: -.038em; }
+h3 { font-size: 1.55rem; letter-spacing: -.018em; overflow-wrap: anywhere; }
+p { margin: 0; }
+.soprattitolo { display: flex; align-items: center; gap: .6rem; color: var(--oro-scuro); font-size: .73rem; font-weight: 800; text-transform: uppercase; letter-spacing: .16em; }
+.soprattitolo span { width: 1.6rem; height: 1px; background: currentColor; flex: none; }
+.nota { color: var(--attenuato); font-size: .91rem; }
+.azioni { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.esito { color: var(--verde); font-size: .94rem; margin-block: .85rem .25rem; }
+.esito:empty { display: none; }
+.esito.errore { color: var(--errore); }
+.scheda { background: var(--pannello); border: 1px solid var(--bordo); border-radius: .75rem; min-width: 0; }
 
-.contenitore { width: min(100% - 2rem, 72rem); margin-inline: auto; }
-.testata { border-bottom: 1px solid var(--bordo); background: var(--pannello); }
-.barra { min-height: 4.25rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.marchio { font-family: Georgia, serif; font-size: 1.4rem; font-weight: bold; text-decoration: none; }
-main { padding-bottom: 3rem; }
+/* Controlli con dimensioni comode anche in modalità touch. */
+button, .pulsante {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55rem;
+  min-height: 2.75rem; padding: .56rem .95rem; border: 1px solid transparent; border-radius: .40rem;
+  background: var(--verde); color: white; font: inherit; font-size: .91rem; font-weight: 700;
+  text-decoration: none; cursor: pointer; transition: background .18s, border-color .18s, color .18s;
+}
+button:hover:not(:disabled), .pulsante:hover { background: var(--verde-scuro); }
+button:disabled { opacity: .60; cursor: default; }
+.bordo { background: transparent; border-color: #9cafa2; color: var(--verde-scuro); }
+.bordo:hover:not(:disabled) { background: var(--verde-tenue); color: var(--verde-scuro); border-color: var(--verde); }
+.oro, .oro:hover { background: var(--oro); color: #20342c; }
+.oro:hover { background: #f0d7a6; }
+.link-pulsante { background: transparent; color: var(--verde-scuro); padding-inline: .4rem; }
+.link-pulsante:hover:not(:disabled) { background: var(--verde-tenue); color: var(--verde-scuro); }
+form { display: grid; gap: .85rem; }
+form > button { justify-self: start; }
+.campo { display: grid; gap: .28rem; min-width: 0; }
+label, legend { color: var(--verde-scuro); font-size: .86rem; font-weight: 750; }
+input, select, textarea {
+  width: 100%; min-width: 0; min-height: 2.75rem; padding: .52rem .7rem;
+  border: 1px solid #aeb9af; border-radius: .4rem; background: #fffefa; color: var(--testo); font: inherit;
+}
+input:disabled, select:disabled { color: var(--attenuato); background: #f1f0eb; }
+input[type="radio"], input[type="checkbox"] { width: 1.05rem; min-height: auto; height: 1.05rem; accent-color: var(--verde); }
+textarea { resize: vertical; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+small { color: var(--attenuato); }
 
-.introduzione { padding-block: clamp(2.1rem, 6vw, 4.6rem) 2rem; }
-.introduzione p, .nota { color: var(--attenuato); margin: .4rem 0 0; }
-h1, h2, h3 { margin: 0; line-height: 1.15; }
-h1 { font-family: Georgia, serif; font-weight: normal; font-size: clamp(2.5rem, 7vw, 4.6rem); letter-spacing: -.045em; }
-h2 { font-size: 1.22rem; margin-bottom: 1rem; }
-h3 { font-family: Georgia, serif; font-size: 1.55rem; margin-top: .35rem; }
+/* Testata, copertina e presentazione del museo. */
+.testata { background: var(--pannello); border-bottom: 1px solid var(--bordo); }
+.barra { min-height: 5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.marchio { display: inline-flex; align-items: center; gap: .65rem; color: var(--verde-scuro); text-decoration: none; font-family: var(--serif); font-size: 1.4rem; letter-spacing: -.035em; white-space: nowrap; }
+.marchio img { flex: none; }
+.marchio strong { font-weight: 650; }
+.nav-pubblica { display: flex; justify-content: center; gap: clamp(.8rem, 2.6vw, 2.4rem); }
+.nav-pubblica a, .ritorno { color: var(--testo); font-size: .91rem; font-weight: 650; text-decoration: none; }
+.nav-pubblica a:hover, .ritorno:hover { text-decoration: underline; }
+.accesso-link svg, .testa-visita svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(28rem, 38vw, 38rem); background: #172f28; color: var(--avorio); overflow: hidden; }
+.eroe-foto { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: cover; object-position: center 52%; }
+.eroe::after { content: ""; z-index: -1; position: absolute; inset: 0; background: linear-gradient(90deg, #172f28 5%, #172f28f2 26%, #172f2880 55%, #172f2812 78%); }
+.eroe-corpo { padding-block: 4.5rem; }
+.eroe .soprattitolo, .accesso-foto .soprattitolo { color: #efd39e; }
+.eroe h1 { color: #fff9ea; margin-top: .6rem; font-size: clamp(3.55rem, 7.7vw, 7.6rem); }
+.eroe-sottotitolo { font-family: var(--serif); font-size: clamp(1.33rem, 2.55vw, 2.15rem); color: #eee3c9; margin-top: .4rem; }
+.eroe-descrizione { max-width: 32ch; margin-block: 1.2rem 1.7rem; font-size: 1.04rem; color: #edf0e5; }
+.museo { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 7vw, 6rem); padding-block: clamp(3rem, 6vw, 5.5rem); }
+.museo h2, .titolo-sezione h2, .sezione-annulla h2 { margin-top: .55rem; }
+.museo-testo > p:not(.soprattitolo), .sezione-annulla > div > p:not(.soprattitolo) { color: var(--attenuato); max-width: 54ch; margin-block: 1rem; }
+.museo-foto { margin: 0; background: #dad3be; border-radius: .66rem; overflow: hidden; box-shadow: var(--ombra); }
+.museo-foto img { width: 100%; height: auto; aspect-ratio: 1.8; object-fit: cover; object-position: center; }
+.temi { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0; margin: 1.15rem 0 0; list-style: none; }
+.temi li { padding: .25rem .65rem; border: 1px solid var(--bordo); border-radius: 2rem; background: var(--pannello); color: var(--verde-scuro); font-size: .78rem; font-weight: 700; }
 
-.catalogo { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-.elenco { display: grid; gap: 1rem; }
-.scheda { padding: clamp(1rem, 3vw, 1.5rem); background: var(--pannello); border: 1px solid var(--bordo); border-radius: .75rem; min-width: 0; }
-.visita .descrizione { white-space: pre-line; overflow-wrap: anywhere; }
-.data-visita { color: var(--verde); font-size: .9rem; font-weight: 650; }
-.disponibilita { margin: 0; color: var(--attenuato); font-size: .9rem; }
-.azioni { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
-.azioni input { flex: 1 1 12rem; }
+/* Catalogo pubblico e prenotazione contestuale. */
+.fascia-catalogo { background: #ecefe8; border-block: 1px solid #dfe4da; padding-block: clamp(2.8rem, 5vw, 5rem); }
+.titolo-sezione { display: flex; align-items: end; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 1.2rem; }
+.titolo-sezione > p { max-width: 34ch; color: var(--attenuato); padding-bottom: .12rem; }
+.filtri { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .85fr) auto auto; align-items: end; padding: 1rem; background: var(--pannello); border: 1px solid var(--bordo); border-radius: .65rem; margin-bottom: 1.15rem; }
+.griglia-visite { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .95rem; }
+.visita { display: flex; flex-direction: column; padding: 1.32rem; box-shadow: 0 5px 16px #24372d0a; }
+.testa-visita { display: flex; align-items: center; gap: .6rem; color: var(--verde); margin-bottom: .85rem; }
+.testa-visita svg { width: 1.6rem; height: 1.6rem; color: var(--oro-scuro); flex: none; }
+.categoria-visita { font-size: .77rem; font-weight: 750; overflow-wrap: anywhere; }
+.visita .descrizione { color: var(--attenuato); font-size: .94rem; margin: .65rem 0 1rem; overflow-wrap: anywhere; white-space: pre-line; }
+.visita .azioni { justify-content: space-between; margin-top: auto; border-top: 1px solid var(--bordo); padding-top: .45rem; }
+.durata-visita { color: var(--attenuato); font-size: .85rem; font-weight: 700; }
+.altre-visite { display: flex; margin: 1.2rem auto 0; }
+.pannello-prenotazione { margin-top: 1.4rem; padding: clamp(1rem, 3vw, 2rem); box-shadow: var(--ombra); scroll-margin-top: 1.25rem; }
+.pannello-prenotazione h2 { font-size: clamp(1.7rem, 3vw, 2.65rem); overflow-wrap: anywhere; }
+.griglia-prenotazione, .sezione-annulla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 4vw, 4rem); }
+.fasce { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin: .4rem 0 .75rem; }
+.fascia { display: grid; grid-template-columns: auto 1fr; gap: .12rem .45rem; align-items: center; padding: .55rem .65rem; border: 1px solid var(--bordo); border-radius: .42rem; }
+.fascia:has(:checked) { background: var(--verde-tenue); border-color: var(--verde); }
+.fascia span { grid-column: 2; font-size: .76rem; color: var(--attenuato); }
+.conferma { padding: .8rem; margin-top: .6rem; background: var(--verde-tenue); border-radius: .45rem; }
+.conferma input { flex: 1 1 11rem; }
+.conferma .nota { margin-top: .35rem; }
+.sezione-annulla { padding-block: clamp(3rem, 6vw, 5rem); align-items: center; }
+.sezione-annulla .scheda { padding: 1.35rem; }
 
-form { display: grid; gap: .4rem; }
-label { font-size: .9rem; font-weight: 650; }
-input, select, textarea, button { font: inherit; }
-input, select, textarea { width: 100%; min-width: 0; padding: .55rem .65rem; border: 1px solid #838c82; border-radius: .4rem; background: white; color: var(--testo); }
-form input, form select, form textarea { margin-bottom: .45rem; }
-button { min-height: 2.5rem; padding: .45rem .8rem; border: 1px solid var(--verde); border-radius: .4rem; background: var(--verde); color: white; font-weight: 650; cursor: pointer; }
-button:hover:not(:disabled) { background: var(--verde-scuro); color: white; }
-button.secondario { background: transparent; color: var(--verde); }
-button:disabled { opacity: .63; cursor: default; }
-form button { justify-self: start; margin-top: .35rem; }
-.esito { color: var(--verde); }
-.errore { color: var(--errore); }
-.nota { font-size: .9rem; }
+/* Pagina di accesso e area gestionale. */
+.pagina-login main { min-height: 64vh; display: grid; align-items: center; }
+.accesso { max-width: 61rem; margin-block: clamp(2rem, 6vw, 5rem); display: grid; grid-template-columns: .9fr 1.1fr; overflow: hidden; border-radius: .8rem; background: var(--pannello); border: 1px solid var(--bordo); box-shadow: var(--ombra); }
+.accesso-foto { display: flex; min-height: 26rem; flex-direction: column; justify-content: end; gap: .6rem; padding: clamp(1.3rem, 4vw, 2.6rem); background: linear-gradient(0deg, #183932f5, #18393224), #203a32 url("media/modello-navale.webp") center / cover; }
+.accesso-foto > p:last-child { color: #fff9ea; font: 500 clamp(1.7rem, 3vw, 2.5rem)/1.12 var(--serif); }
+.accesso-corpo { align-self: center; padding: clamp(1.4rem, 5vw, 3.5rem); }
+.accesso-corpo h1 { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
+.admin { padding-block: clamp(1.6rem, 4vw, 3.4rem); min-height: 70vh; }
+.titolo-admin { margin-bottom: 1.35rem; }
+.titolo-admin h1 { margin-top: .3rem; font-size: clamp(2.7rem, 5.5vw, 4.7rem); }
+.indicatori { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin: 0 0 1.35rem; }
+.indicatori .scheda { padding: .9rem 1rem; }
+.indicatori dt { color: var(--attenuato); font-size: .87rem; font-weight: 700; }
+.indicatori dd { margin: .05rem 0 0; color: var(--verde); font: 500 clamp(1.65rem, 3.4vw, 2.65rem)/1.18 var(--serif); overflow-wrap: anywhere; }
+.nav-gestione { display: flex; flex-wrap: wrap; gap: .4rem; border-bottom: 1px solid var(--bordo); margin-bottom: 1rem; padding-bottom: .5rem; }
+.nav-gestione button { background: transparent; color: var(--verde-scuro); }
+.nav-gestione button:hover { background: var(--verde-tenue); }
+.nav-gestione button[aria-pressed="true"] { background: var(--verde); color: white; }
+.gestione { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.gestione > .scheda, .storico { padding: clamp(1rem, 2vw, 1.55rem); }
+.gestione h2, .storico h2 { font-size: clamp(1.45rem, 2.7vw, 2rem); margin-bottom: .75rem; overflow-wrap: anywhere; }
+.filtri-gestione { grid-template-columns: minmax(0, 1.1fr) minmax(0, .72fr) minmax(0, .9fr) auto; align-items: end; margin-bottom: .8rem; }
+.lista-gestione { margin: .7rem 0 0; padding: 0; list-style: none; }
+.lista-gestione li { display: flex; justify-content: space-between; align-items: start; gap: .6rem 1rem; padding: .83rem 0; border-top: 1px solid var(--bordo); }
+.lista-gestione h3 { font-size: 1.11rem; font-weight: 650; }
+.lista-gestione p { color: var(--attenuato); font-size: .84rem; margin-top: .24rem; overflow-wrap: anywhere; }
+.lista-gestione .azioni { flex: none; }
+.lista-gestione button { min-height: 2.5rem; font-size: .81rem; }
+.paginazione { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; font-size: .86rem; color: var(--attenuato); margin-top: .75rem; }
+.campi-affiancati { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.giorni { display: flex; flex-wrap: wrap; gap: .35rem .6rem; margin-top: .25rem; }
+.giorni label { display: inline-flex; align-items: center; min-height: 2.3rem; }
+.storico { margin-top: 1rem; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { padding: .55rem .36rem; border-bottom: 1px solid var(--bordo); text-align: left; overflow-wrap: anywhere; }
+th { color: var(--verde); font-size: .84rem; }
+td { font-size: .89rem; }
 
-@media (max-width: 720px) {
-  .catalogo { grid-template-columns: 1fr; }
+.piè-pagina { padding-block: 2rem; background: var(--verde-scuro); color: #ebeee5; }
+.piede { display: grid; grid-template-columns: 1.15fr 1fr 1fr; align-items: center; gap: 1.45rem; }
+.piede .marchio, .piede a { color: #fff8e9; }
+.piede p { margin-top: .28rem; font-size: .86rem; }
+.piede nav { display: grid; gap: .2rem; font-size: .86rem; }
+.nota-legale { color: #d8e2d9; }
+
+/* La griglia cambia sul viewport CSS e mantiene disponibili tutti i controlli. */
+@media (max-width: 1080px) {
+  .filtri-gestione { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lista-gestione li { flex-wrap: wrap; }
 }
 
-.accesso { max-width: 28rem; }
-.indicatori { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 0 0 1.5rem; }
-.indicatori dt { color: var(--attenuato); font-size: .9rem; }
-.indicatori dd { margin: .2rem 0 0; color: var(--verde); font-family: Georgia, serif; font-size: 2rem; }
-.gestione { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
-.lista-visite { margin: 0; padding: 0; list-style: none; }
-.lista-visite li { padding-block: .9rem; border-top: 1px solid var(--bordo); overflow-wrap: anywhere; }
-.lista-visite p { color: var(--attenuato); margin: .4rem 0; }
-.calendario-azioni { justify-content: flex-start; }
-#sezione-prenotazioni { margin-top: 1rem; }
-.tabella { overflow-x: auto; }
-table { width: 100%; min-width: 34rem; border-collapse: collapse; }
-th, td { padding: .6rem; border-bottom: 1px solid var(--bordo); text-align: left; }
-th { font-size: .9rem; }
-td { overflow-wrap: anywhere; }
-
-@media (max-width: 720px) {
+@media (max-width: 850px) {
+  .contenitore { width: min(100% - 2.5rem, 82rem); }
+  .griglia-visite { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .museo { gap: 1.5rem; }
+  .eroe-foto { width: 100%; object-position: 64% center; }
+  .eroe::after { background: linear-gradient(90deg, #172f28f8, #172f28b0 48%, #172f2836); }
   .gestione { grid-template-columns: 1fr; }
+  .indicatori { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .contenitore { width: calc(100% - 2rem); }
+  .barra { min-height: 4.35rem; flex-wrap: wrap; gap: .35rem .6rem; padding-block: .35rem; }
+  .marchio { font-size: 1.22rem; }
+  .marchio img { width: 2.1rem; height: 2.1rem; }
+  .nav-pubblica { width: 100%; order: 2; justify-content: start; flex-wrap: wrap; gap: .2rem .9rem; }
+  .nav-pubblica a { display: inline-flex; align-items: center; min-height: 2.2rem; font-size: .82rem; }
+  .accesso-link { font-size: .78rem; padding-inline: .52rem; }
+  .accesso-link svg { display: none; }
+  .eroe { min-height: 26rem; }
+  .eroe-corpo { padding-block: 3.25rem; }
+  .eroe::after { background: linear-gradient(90deg, #172f28ee, #172f289e 72%, #172f2865); }
+  .museo, .griglia-prenotazione, .sezione-annulla, .accesso, .piede { grid-template-columns: 1fr; }
+  .museo-foto img { aspect-ratio: 1.86; }
+  .titolo-sezione { align-items: start; flex-direction: column; gap: .45rem; }
+  .filtri { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+  .filtri .campo:first-child { grid-column: 1 / -1; }
+  .filtri button { justify-self: stretch; }
+  .griglia-visite { grid-template-columns: 1fr; }
+  .accesso-foto { min-height: 11rem; }
+  .accesso-corpo { padding-block: 1.4rem; }
+  .indicatori { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+  .indicatori .scheda { padding: .7rem; }
+  .nav-gestione button { padding-inline: .55rem; font-size: .83rem; }
+  .filtri-gestione button { justify-self: stretch; }
+  .piede { gap: .85rem; }
+  table, tbody, tr, td { display: block; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tr { padding: .35rem 0; border-bottom: 1px solid var(--bordo); }
+  td { display: grid; grid-template-columns: minmax(0, 5.6rem) minmax(0, 1fr); gap: .3rem; padding: .16rem 0; border: 0; }
+  td::before { content: attr(data-etichetta); color: var(--verde); font-weight: 700; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+  button, .pulsante { transition: none; }
 }
