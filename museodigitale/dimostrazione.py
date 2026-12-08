@@ -1,8 +1,8 @@
 """Dataset fittizio di Museo Atlante, caricato solo con un comando esplicito."""
 
-from base64 import urlsafe_b64encode
+from secrets import token_urlsafe
 from collections import defaultdict
-from datetime import timedelta
+from datetime import time, timedelta
 from random import Random
 
 import click
@@ -17,6 +17,7 @@ PREFISSO_PRECEDENTE = "atlante-demo-v1-"
 MARCATORE = PREFISSO_DEMO + "collezione"
 SEME = 22032
 ARCHIVIO_DEMO = "atlante-demo-v3-archivio"
+MARCA_RESET = "reset-v1-"
 
 # Titolo, tema, durata indicativa e capienza predefinita.
 ESPERIENZE = (
@@ -61,13 +62,21 @@ def _orario(giorno, fascia):
     return servizi.interpreta_orario({"inizio_locale": f"{giorno}T{fascia}"})
 
 
-def _programma(visita, dati, capienza, durata, guida=None):
+def _programma(visita, dati, capienza, durata, guida=None, *, include_storico=False):
     """Genera sessioni demo con lo stesso controllo usato dal gestionale."""
     valori = pianificazione.valori_programmazione(dati, capienza)
     regola = Programmazione(visita=visita, durata_minuti=durata, guida_id=guida.id if guida else None, **valori)
     db.session.add(regola)
     db.session.flush()
-    pianificazione.materializza(regola, pianificazione.orari_programmati(valori))
+    istanti = pianificazione.orari_programmati(valori)
+    if not include_storico:
+        pianificazione.materializza(regola, istanti)
+        return
+    # Anche le fasce passate devono rispettare apertura, periodo espositivo e turni.
+    for istante in istanti:
+        museo.verifica_orario(visita, istante, durata, regola.guida_id)
+        db.session.add(Sessione(visita=visita, programmazione_id=regola.id, inizio_utc=istante,
+                               capienza=capienza, durata_minuti=durata, guida_id=regola.guida_id))
 
 
 def _tipo_guidato(indice, contenuto):
@@ -116,7 +125,7 @@ def _demo_mensile(inizio, fascia, durata):
     raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la ricorrenza mensile demo.")
 
 
-def _crea_calendario(oggi, giorno_storico):
+def _crea_collezione_e_guide():
     guide = [Guida(nome=nome) for nome in ("Ada Riva", "Elio Marino", "Lea Vento", "Neri Costa", "Iris Velieri")]
     collezione = Visita(
         titolo="Collezione permanente", descrizione="Esplora in autonomia carte nautiche, modelli navali e strumenti di bordo.",
@@ -125,6 +134,11 @@ def _crea_calendario(oggi, giorno_storico):
     )
     db.session.add_all([collezione, *guide])
     db.session.flush()
+    return collezione, guide
+
+
+def _crea_calendario(oggi, giorno_storico):
+    collezione, guide = _crea_collezione_e_guide()
     settimana = orari.settimana()
     fasce_base = ["11:00", "14:00", "16:00"]
     ingressi = 0
@@ -167,7 +181,7 @@ def _crea_calendario(oggi, giorno_storico):
             _programma(visita, _demo_mensile(inizio, fascia, durata), capienza, durata, guida)
 
 
-def _crea_mostra(contenuto, codice, inizio, fine, adesso):
+def _crea_mostra(contenuto, codice, inizio, fine, adesso, *, programma_vecchio=True):
     """Crea un esemplare demo nel periodo libero e rispetta gli orari del museo."""
     museo.verifica_periodo_mostra(inizio, fine)
     titolo, descrizione = contenuto
@@ -177,6 +191,8 @@ def _crea_mostra(contenuto, codice, inizio, fine, adesso):
     )
     db.session.add(MostraTemporanea(visita=visita, data_inizio=inizio, data_fine=fine))
     db.session.flush()
+    if not programma_vecchio:
+        return visita
     giorni = list(_giorni_compatibili(inizio, (fine - inizio).days + 1, ["11:30", "17:45"], 60, "mostra"))
     for giorno, fasce in giorni[:10:2]:
         prossime = [fascia for fascia in fasce if _orario(giorno, fascia) > adesso]
@@ -234,9 +250,17 @@ def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra
         formula = "autonomo_mostra" if modalita == "autonoma" else "guidato_mostra"
     audio = casuale.randint(0, posti) if modalita == "autonoma" and not gratuito else 0
     riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
-    codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
+    if prefisso != "-definitivo-":
+        # Mantiene la distribuzione del seed preesistente, separata dal codice sicuro.
+        casuale.randbytes(16)
+    codice = token_urlsafe(16)
     if quantita is None:
         quantita = {"gratuito": posti} if gratuito else _tariffe_demo(posti, modalita, numero)
+    dati = {"posti": posti, "quantita_tariffe": quantita, "accompagnamento": True}
+    servizi.verifica_accompagnamento(quantita, posti, dati["accompagnamento"])
+    servizi._partecipanti(dati)
+    if mostra and not servizi.abbinabili(sessione, mostra):
+        raise servizi.ErroreApplicativo(400, "fasce_incompatibili", "Abbinamento dimostrativo incompatibile.")
     riepilogo = tariffe.importi(voci, formula, posti, audio, quantita)
     righe = servizi.righe_da_riepilogo(riepilogo)
     del riepilogo["dettaglio_tariffe"]
@@ -276,7 +300,7 @@ def _aggiunte_biglietteria(collezione, adesso):
     raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la biglietteria demo.")
 
 
-def _inserisci_prenotazioni(sessioni, adesso, casuale):
+def _inserisci_prenotazioni(sessioni, adesso, casuale, *, definitive=False):
     """Distribuisce gruppi, pacchetti e annullamenti rispettando entrambe le capienze."""
     voci = tariffe.voci_correnti()
     ids = [sessione.id for sessione in sessioni]
@@ -284,7 +308,11 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
         select(Sessione.id, servizi.posti_attivi_sessione()).where(Sessione.id.in_(ids))
     ).all())
     prenotazioni = []
-    mostre = [s for s in sessioni if s.visita.modalita == "mostra"]
+    mostre = defaultdict(list)
+    for accesso in sessioni:
+        if accesso.visita.modalita == "mostra":
+            mostre[servizi.data_locale(accesso.inizio_utc)].append(accesso)
+    riservate = _fasce_da_lasciare_libere(sessioni, mostre, adesso) if definitive else set()
     abbinate = {"autonoma": 0, "guidata": 0}
 
     def residui(sessione):
@@ -293,6 +321,7 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
     def aggiungi(sessione, posti, *, mostra=None, annullata=False, gratuito=False):
         prenotazioni.append(_prenotazione_demo(
             sessione, posti, len(prenotazioni) + 1, adesso, casuale, voci, mostra=mostra, annullata=annullata, gratuito=gratuito,
+            prefisso="-definitivo-" if definitive else "",
         ))
         if not annullata:
             occupati[sessione.id] += posti
@@ -301,14 +330,19 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
 
     for sessione in sessioni:
         modalita = sessione.visita.modalita
-        if sessione.inizio_utc <= adesso or modalita not in abbinate or abbinate[modalita] >= 10 or residui(sessione) <= 0:
+        if ((not definitive and sessione.inizio_utc <= adesso) or sessione.id in riservate
+                or modalita not in abbinate or abbinate[modalita] >= (55 if definitive else 10) or residui(sessione) <= 0):
             continue
-        mostra = next((s for s in mostre if residui(s) >= 3 and servizi.abbinabili(sessione, s)), None)
+        giorno = servizi.data_locale(sessione.inizio_utc)
+        mostra = next((s for s in mostre[giorno] if s.id not in riservate and residui(s) >= 3
+                       and servizi.abbinabili(sessione, s)), None)
         if mostra:
             aggiungi(sessione, min(5, residui(mostra), residui(sessione)), mostra=mostra)
             abbinate[modalita] += 1
 
     for indice, sessione in enumerate(sessioni):
+        if sessione.id in riservate:
+            continue
         if indice % 17 in (1, 2):
             rimanenti = residui(sessione) - (indice % 17 == 2)
             while rimanenti > 0:
@@ -317,12 +351,15 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
                 rimanenti -= posti
         elif indice % 7 and residui(sessione) > 0:
             aggiungi(sessione, casuale.randint(1, min(8, residui(sessione))))
-        if indice % 7 == 3:
-            aggiungi(sessione, 2, annullata=True)
+        fine_settimana = servizi.data_locale(sessione.inizio_utc).isoweekday() >= 6
+        if definitive and indice % 7 and residui(sessione) > 0 and (fine_settimana or casuale.random() < .25):
+            aggiungi(sessione, casuale.randint(1, min(10 if fine_settimana else 6, residui(sessione))))
+        if (casuale.random() < .14 if definitive else indice % 7 == 3):
+            aggiungi(sessione, min(sessione.capienza, casuale.randint(1, 6)) if definitive else 2, annullata=True)
 
     # Un ingresso gratuito senza audioguida è sempre riconoscibile nelle prove.
     libera = next((s for s in sessioni if s.visita.modalita == "autonoma"
-                   and s.inizio_utc > adesso and residui(s) > 0), None)
+                   and s.inizio_utc > adesso and s.id not in riservate and residui(s) > 0), None)
     if libera:
         aggiungi(libera, 1, gratuito=True)
     db.session.add_all(prenotazioni)
@@ -368,7 +405,7 @@ def _esempi_combinati_demo(adesso):
     return totale
 
 
-def _richieste_demo(adesso):
+def _richieste_demo(adesso, numero=4):
     """Completa anche i vecchi dataset senza riscrivere richieste già gestite."""
     esempi = (
         ("generali", "È possibile ritirare l’audioguida in biglietteria?"),
@@ -377,7 +414,8 @@ def _richieste_demo(adesso):
         ("altro", "Vorrei sapere come consultare il programma delle mostre."),
     )
     inserite = 0
-    for indice, (categoria, messaggio) in enumerate(esempi, 1):
+    for indice in range(1, numero + 1):
+        categoria, messaggio = esempi[(indice - 1) % len(esempi)]
         codice = f"atlante-contatto-{indice}"
         if db.session.scalar(select(RichiestaInformazioni.id).where(RichiestaInformazioni.codice_demo == codice)):
             continue
@@ -399,6 +437,12 @@ def carica_demo():
     try:
         with servizi.transazione_scrittura():
             adesso = servizi.ora_utc()
+            definitivo = db.session.scalar(select(RichiestaInformazioni.id).where(
+                RichiestaInformazioni.codice_demo.startswith(MARCA_RESET),
+            ).limit(1))
+            if definitivo is not None:
+                click.echo("Dataset definitivo già presente. Usa reset-demo per rigenerarlo.")
+                return
             aggiunte = _richieste_demo(adesso)
             oggi = servizi.data_locale(adesso)
             collezione = db.session.scalar(select(Visita).where(Visita.codice_demo == MARCATORE))
@@ -428,3 +472,123 @@ def carica_demo():
         raise click.ClickException(str(errore)) from errore
     click.echo(f"Demo caricata: 14 visite guidate, calendario mostre, {future} sessioni future, "
                f"{len(sessioni) - future} storiche, {totale} prenotazioni e {aggiunte} richieste informazioni.")
+
+
+def _fasce_da_lasciare_libere(sessioni, mostre, adesso):
+    """Riserva una coppia con almeno otto posti per ogni formula combinata."""
+    termine = servizi.data_locale(adesso) + timedelta(days=7)
+    libere = set()
+    for modalita in ("autonoma", "guidata"):
+        coppia = next((
+            (accesso, mostra) for accesso in sessioni
+            if accesso.visita.modalita == modalita and accesso.inizio_utc > adesso and accesso.capienza >= 8
+            and servizi.data_locale(accesso.inizio_utc) <= termine
+            for mostra in mostre[servizi.data_locale(accesso.inizio_utc)]
+            if mostra.capienza >= 8 and servizi.abbinabili(accesso, mostra)
+        ), None)
+        if coppia is None:
+            raise servizi.ErroreApplicativo(400, "demo_orari", "Servono fasce compatibili da otto posti nei prossimi sette giorni.")
+        libere.update(accesso.id for accesso in coppia)
+    return libere
+
+
+def _fascia_finale(orario):
+    """Ultima fascia di ingresso prevista dagli orari locali del museo."""
+    ore, minuti = (int(parte) for parte in orario.chiusura.split(":"))
+    ultimo_minuto = ore * 60 + minuti - 1
+    ore, minuti = divmod(ultimo_minuto, 60)
+    fascia = time(ore, minuti).isoformat(timespec="minutes")
+    return min(fascia, orario.ultimo_ingresso or fascia)
+
+
+def _mostre_definitive(oggi, adesso):
+    periodi = ((-87, -70), (-67, -50), (-47, -30), (-26, -8),
+               (-4, 15), (19, 38), (42, 62), (66, 88))
+    altri_titoli = (
+        ("Rotte del sale", "Carte e registri dei commerci del sale."),
+        ("Voci dal porto", "Testimonianze fittizie di lavoro sulle banchine."),
+        ("Orizzonti di carta", "Strumenti e carte della navigazione costiera."),
+        ("Marinai e stelle", "Percorsi e strumenti dell’orientamento astronomico."),
+        ("Oggetti in traversata", "Una raccolta di oggetti di bordo e delle loro storie."),
+    )
+    contenuti = (*altri_titoli[:4], MOSTRE[0], MOSTRE[1], MOSTRE[2], altri_titoli[4])
+    mostre = {}
+    for indice, (contenuto, (prima, ultima)) in enumerate(zip(contenuti, periodi)):
+        inizio, fine = oggi + timedelta(days=prima), oggi + timedelta(days=ultima)
+        codice = ARCHIVIO_DEMO if indice == 0 else f"atlante-demo-v4-mostra-{indice}"
+        visita = _crea_mostra(contenuto, codice, inizio, fine, adesso, programma_vecchio=False)
+        for scarto in range(prima, ultima + 1):
+            mostre[oggi + timedelta(days=scarto)] = visita
+    return mostre
+
+
+def genera_definitivo(oggi, casuale):
+    """Rigenera il calendario e le prenotazioni usando i componenti del seed esistente."""
+    adesso = _orario(oggi, "00:00")
+    collezione, guide = _crea_collezione_e_guide()
+    visite = [_tipo_guidato(i, contenuto) for i, contenuto in enumerate(ESPERIENZE)]
+    mostre = _mostre_definitive(oggi, adesso)
+    settimana = orari.settimana()
+    aperti = {g: orario for g, orario in settimana.items() if orario.apertura}
+    if not aperti:
+        raise servizi.ErroreApplicativo(400, "demo_orari", "Il museo risulta chiuso tutta la settimana.")
+    for inizio, fine in ((oggi - timedelta(days=90), oggi - timedelta(days=1)),
+                        (oggi + timedelta(days=1), oggi + timedelta(days=90))):
+        for giorno, orario in sorted(aperti.items()):
+            # Le date espanse dalla ricorrenza mantengono lo stesso orario di apertura.
+            dati = {"frequenza": "settimanale", "data_iniziale": inizio.isoformat(), "data_finale": fine.isoformat(),
+                    "giorni_settimana": [giorno], "fasce_orarie": sorted({orario.apertura, _fascia_finale(orario)})}
+            _programma(collezione, dati, 40, 75, include_storico=True)
+    for scarto in range(-90, 91):
+        if scarto == 0:
+            continue
+        giorno = oggi + timedelta(days=scarto)
+        orario = aperti.get(giorno.isoweekday())
+        if not orario:
+            continue
+        visita = visite[scarto % len(visite)]
+        dati = {"data_iniziale": giorno.isoformat(), "fasce_orarie": [orario.apertura]}
+        if _compatibile(giorno, orario.apertura, visita.durata_minuti, "guidata"):
+            _programma(visita, dati, 15 + scarto % 6, visita.durata_minuti,
+                       guide[scarto % len(guide)], include_storico=True)
+        if giorno in mostre:
+            _programma(mostre[giorno], {**dati, "fasce_orarie": [_fascia_finale(orario)]}, 20, 60,
+                       include_storico=True)
+    _programma_mensile_definitivo(oggi, visite, guide, aperti)
+    db.session.flush()
+    sessioni = list(db.session.scalars(select(Sessione).order_by(Sessione.inizio_utc, Sessione.id)))
+    _inserisci_prenotazioni(sessioni, adesso, casuale, definitive=True)
+    _richieste_demo(adesso, numero=30)
+    db.session.flush()
+
+
+def _programma_mensile_definitivo(oggi, visite, guide, aperti):
+    """Aggiunge una regola mensile su giorni con apertura e durata compatibili."""
+    for scarto in range(1, 46):
+        giorno = oggi + timedelta(days=scarto)
+        orario = aperti.get(giorno.isoweekday())
+        if orario is None or giorno.day > 28:
+            continue
+        visita = visite[(scarto + 1) % len(visite)]
+        fascia = orario.apertura
+        if not _compatibile(giorno, fascia, visita.durata_minuti, "guidata"):
+            continue
+        fine = giorno
+        for offset in (1, 2):
+            anno, mese = divmod(giorno.year * 12 + giorno.month - 1 + offset, 12)
+            candidata = giorno.replace(year=anno, month=mese + 1)
+            if candidata > oggi + timedelta(days=90) or not _compatibile(candidata, fascia, visita.durata_minuti, "guidata"):
+                break
+            if (candidata - oggi).days % len(visite) == (scarto + 1) % len(visite):
+                break
+            fine = candidata
+        # La guida selezionata resta libera in tutte le date della regola.
+        date = [giorno + timedelta(days=i) for i in range((fine - giorno).days + 1)
+                if (giorno + timedelta(days=i)).day == giorno.day]
+        occupate = {(data - oggi).days % len(guide) for data in date}
+        guida = next(g for i, g in enumerate(guide) if i not in occupate)
+        _programma(visita, {"frequenza": "mensile", "data_iniziale": giorno.isoformat(),
+                            "data_finale": fine.isoformat(), "giorno_mese": giorno.day, "fasce_orarie": [fascia]},
+                   20, visita.durata_minuti, guida, include_storico=True)
+        return
+    raise servizi.ErroreApplicativo(400, "demo_orari", "Nessuna fascia valida per una regola mensile.")

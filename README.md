@@ -88,6 +88,41 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 - La configurazione iniziale prevede lunedì chiuso, martedì–venerdì 09:30–18:00 e fine settimana 10:00–19:00. La homepage legge gli orari salvati e il modulo informazioni registra i messaggi nel gestionale. Usa dati fittizi.
 - `seed-demo` usa dati fittizi e rispetta gli orari configurati. Se il calendario è troppo ristretto per creare gli esempi, l’operazione viene annullata per intero.
 
+## Dataset dimostrativo definitivo
+
+`reset-demo` rigenera 90 giorni di calendario per ciascun lato della data di riferimento, usando gli orari e i prezzi correnti. Il seed riproduce le composizioni e le quantità. I codici delle prenotazioni usano invece casualità sicura. In assenza di `--data-riferimento` lo scenario parte da oggi nel fuso Europe/Rome. `seed-demo` resta disponibile per il caricamento dimostrativo precedente.
+
+### Rigenerare un volume dimostrativo esistente da PowerShell
+
+Apri Docker Desktop. Dalla stessa cartella usata per il progetto Compose, conserva il volume e la `SECRET_KEY` già configurati.
+
+```powershell
+git switch develop/museodigitale
+git pull --ff-only origin develop/museodigitale
+docker compose up -d --build
+docker compose exec -e MUSEO_AMBIENTE_DEMO=1 app flask --app museodigitale reset-demo --seed 42 --tutti-dati-operativi
+docker compose exec app flask --app museodigitale verifica-dati
+```
+
+Controlla il percorso e i conteggi mostrati dal comando. Se confermi lo svuotamento di tutti i dati operativi, rispondi `y` e digita `ELIMINA TUTTI I DATI OPERATIVI`. Conserva il percorso del backup indicato dal comando. Senza l’opzione `--tutti-dati-operativi`, il reset accetta un database operativo vuoto oppure il risultato intatto di un reset precedente. Anche una prenotazione aggiunta o annullata dopo il reset rende necessario il consenso aggiuntivo per svuotare il database.
+
+Senza Docker, abilita `MUSEO_AMBIENTE_DEMO=1` nella sessione del terminale ed esegui `flask --app museodigitale reset-demo --seed 42`. Puoi aggiungere `--data-riferimento AAAA-MM-GG` in entrambe le modalità. `verifica-dati` funziona anche senza l’abilitazione demo e restituisce un codice diverso da zero se trova violazioni di integrità.
+
+### Copia e ripristino del backup da PowerShell
+
+Inserisci il percorso completo del backup SQLite stampato dal reset. Salva una copia fuori dal volume prima del ripristino.
+
+```powershell
+$BackupMuseo = Read-Host "Percorso del backup nel container"
+docker compose cp "app:${BackupMuseo}" ./
+docker compose stop app
+docker compose run --rm --no-deps -e "MUSEO_BACKUP=$BackupMuseo" app python -c "import os, sqlite3; from pathlib import Path; sorgente = sqlite3.connect(Path(os.environ['MUSEO_BACKUP']).as_uri() + '?mode=ro', uri=True); destinazione = sqlite3.connect(os.environ['DATABASE_PATH']); sorgente.backup(destinazione); destinazione.close(); sorgente.close()"
+docker compose up -d
+docker compose exec app flask --app museodigitale verifica-dati
+```
+
+Il ripristino riporta il database allo stato precedente al reset. La verifica può quindi segnalare incongruenze già presenti in quello stato.
+
 ## Test e materiale per la relazione
 
     python -m pip install -r requirements-dev.txt

@@ -270,6 +270,18 @@ def _partecipanti(dati):
     return posti, quantita
 
 
+def verifica_accompagnamento(quantita, posti, accompagnamento):
+    """Controlla che bambini e junior abbiano un adulto nel gruppo."""
+    if type(accompagnamento) is not bool:
+        raise ErroreApplicativo(400, "dati_non_validi", "Conferma la presenza di un accompagnatore adulto.")
+    minori = quantita.get("bambini", 0) + quantita.get("junior", 0)
+    if minori and not quantita.get("famiglia"):
+        if minori == posti:
+            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Includi un biglietto per l’adulto accompagnatore.")
+        if not accompagnamento:
+            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Conferma la presenza di un adulto per bambini e junior.")
+
+
 def _calcola_prenotazione(dati, sessione_id):
     posti, quantita = _partecipanti(dati)
     principale, occupati = sessione_con_disponibilita(sessione_id)
@@ -279,15 +291,7 @@ def _calcola_prenotazione(dati, sessione_id):
         raise ErroreApplicativo(400, "formula_non_valida", "La formula non corrisponde alla sessione.")
     if dati.get("famiglia", False) is not False:
         raise ErroreApplicativo(400, "tariffe_non_valide", "Seleziona Famiglia 2+2 nelle quantità dei biglietti.")
-    accompagnamento = dati.get("accompagnamento", False)
-    if type(accompagnamento) is not bool:
-        raise ErroreApplicativo(400, "dati_non_validi", "Conferma la presenza di un accompagnatore adulto.")
-    minori = quantita.get("bambini", 0) + quantita.get("junior", 0)
-    if minori and not quantita.get("famiglia"):
-        if minori == posti:
-            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Includi un biglietto per l’adulto accompagnatore.")
-        if not accompagnamento:
-            raise ErroreApplicativo(400, "accompagnamento_richiesto", "Conferma la presenza di un adulto per bambini e junior.")
+    verifica_accompagnamento(quantita, posti, dati.get("accompagnamento", False))
     if modalita == "mostra" and quantita.get("intero", 0) != posti:
         raise ErroreApplicativo(400, "tariffe_non_valide", "L’ingresso alla sola mostra ha una tariffa unica.")
     audioguide = dati.get("audioguide", 0)

@@ -29,6 +29,7 @@ def create_app(config=None):
         DATABASE_PATH=os.environ.get("DATABASE_PATH")
         or str(Path(app.instance_path) / "museo.sqlite3"),
         SQLITE_TIMEOUT=3.0,
+        MUSEO_AMBIENTE_DEMO=os.environ.get("MUSEO_AMBIENTE_DEMO") == "1",
         SECRET_KEY=os.environ.get("SECRET_KEY"),
         MAX_CONTENT_LENGTH=16 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
@@ -59,6 +60,8 @@ def create_app(config=None):
 
     from .autenticazione import crea_admin
     from .dimostrazione import carica_demo
+    from .integrita import verifica_dati
+    from .reset_demo import reset_demo
     from .rotte import api, pagine
 
     app.register_blueprint(pagine)
@@ -67,6 +70,8 @@ def create_app(config=None):
     app.cli.add_command(migra_db)
     app.cli.add_command(crea_admin)
     app.cli.add_command(carica_demo)
+    app.cli.add_command(reset_demo)
+    app.cli.add_command(verifica_dati)
     return app
 
 

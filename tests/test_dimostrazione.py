@@ -85,7 +85,9 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
     copia = create_app({"DATABASE_PATH": tmp_path / "copia.sqlite3", "SECRET_KEY": "chiave-riservata-ai-test"})
     assert copia.test_cli_runner().invoke(args=["init-db"]).exit_code == 0
     assert copia.test_cli_runner().invoke(args=["seed-demo"]).exit_code == 0
-    assert _fotografia(copia) == dati
+    ripetuti = _fotografia(copia)
+    assert [riga[:6] + riga[7:] for riga in ripetuti] == [riga[:6] + riga[7:] for riga in dati]
+    assert not {riga.codice_hash for riga in ripetuti} & {riga.codice_hash for riga in dati}
 
 
 def test_seed_v1_riusa_tipo_e_conserva_prenotazioni(app, ora_fissa):
