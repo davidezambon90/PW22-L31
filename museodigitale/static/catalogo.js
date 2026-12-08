@@ -1,3 +1,4 @@
+import { collegaCarosello } from "./carosello.js";
 import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -15,12 +16,15 @@ const dataItaliana = new Intl.DateTimeFormat("it-IT", {
 const oraItaliana = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
 });
+const aggiornaCarosello = collegaCarosello(
+  el("elenco-guidata"), el("controlli-guidate"), el("pagine-guidate"), el("guidate-indietro"), el("guidate-avanti"),
+);
+const modalitaCatalogo = ["autonoma", "guidata", "mostra"];
 const etichette = { autonoma: "Visita autonoma", guidata: "Visita guidata", mostra: "Mostra temporanea" };
 
 let listino = [];
 let ricerca = new URLSearchParams();
 let percorso = "esperienze";
-let paginaCatalogo = 1;
 let paginaGiorno = 1;
 let paginaFasce = 1;
 let visitaScelta;
@@ -53,17 +57,22 @@ function listinoModalita(modalita) {
 }
 
 /** Presenta tariffe e disponibilità prodotte dal server, anche nel percorso per giorno. */
-function aggiungiScheda(elemento, perGiorno) {
+function aggiungiScheda(elemento, perGiorno, periodoMostra) {
   const frammento = el("modello-visita").content.cloneNode(true);
+  frammento.querySelector("article").classList.add("visita-" + elemento.modalita);
   frammento.querySelector("h3").textContent = elemento.titolo;
+  const durata = elemento.durata_minuti + " min" + (elemento.modalita === "autonoma" ? " indicativi" : "");
   frammento.querySelector(".descrizione").textContent = perGiorno
-    ? ora(elemento) + " · " + disponibilita(elemento) : elemento.descrizione;
+    ? [ora(elemento), elemento.modalita === "mostra" ? "" : durata, disponibilita(elemento)].filter(Boolean).join(" · ")
+    : elemento.descrizione;
   frammento.querySelector(".categoria-visita").textContent = perGiorno ? etichette[elemento.modalita]
-    : etichette[elemento.modalita] + " · " + elemento.categoria;
+    : etichette[elemento.modalita] + (elemento.categoria === etichette[elemento.modalita] ? "" : " · " + elemento.categoria);
+  const tariffe = listinoModalita(elemento.modalita);
   frammento.querySelector(".durata-visita").textContent = perGiorno
-    ? listinoModalita(elemento.modalita).filter((voce) => elemento.formule_applicabili.includes(voce.id))
+    ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
       .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent)).join(" · ")
-    : elemento.durata_minuti + " min";
+    : [elemento.modalita === "mostra" ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + " a persona"].filter(Boolean).join(" · ");
+  if (!perGiorno) indicazioniEsperienza(frammento, elemento, periodoMostra);
   const pulsante = frammento.querySelector(".scegli");
   if (perGiorno) {
     pulsante.textContent = "Prenota";
@@ -71,46 +80,87 @@ function aggiungiScheda(elemento, perGiorno) {
   }
   pulsante.setAttribute("aria-label", (perGiorno ? "Prenota " : "Scopri gli orari per ") + elemento.titolo);
   pulsante.addEventListener("click", () => scegliVisita(elemento, perGiorno ? elemento : null));
-  el(perGiorno ? "elenco-giorno" : "elenco-visite").append(frammento);
+  el(perGiorno ? "elenco-giorno" : "elenco-" + elemento.modalita).append(frammento);
+}
+
+function indicazioniEsperienza(frammento, elemento, periodo) {
+  const nota = frammento.querySelector(".prossima-visita");
+  const prossima = elemento.prossima;
+  const dettagli = [];
+  if (periodo) {
+    frammento.querySelector(".immagine-mostra").hidden = false;
+    dettagli.push("Dal " + dataLeggibile(periodo.data_inizio) + " al " + dataLeggibile(periodo.data_fine));
+  }
+  if (prossima) {
+    if (ricerca.get("data") && prossima.disponibilita) dettagli.push("Disponibile il giorno selezionato");
+    dettagli.push(formatoData.format(new Date(prossima.inizio_utc)) + " · " + disponibilita(prossima));
+  } else dettagli.push("Nessuna fascia futura in programma.");
+  nota.textContent = dettagli.join(" · ");
+  nota.hidden = false;
+}
+
+async function tutteLeEsperienze() {
+  const elementi = [];
+  const parametri = new URLSearchParams(ricerca);
+  parametri.set("dettagli", "1");
+  let pagina = 1;
+  let risultato;
+  do {
+    parametri.set("pagina", pagina++);
+    risultato = await richiesta("/api/esperienze?" + parametri);
+    elementi.push(...risultato.elementi);
+  } while (risultato.ha_altre);
+  return { elementi, categorie: risultato.categorie };
+}
+
+async function caricaEsperienze(versione) {
+  const [risultato, mostre] = await Promise.all([tutteLeEsperienze(), richiesta("/api/mostre")]);
+  if (versione !== versioneCatalogo) return;
+  const categoria = filtri.elements.categoria;
+  const precedente = categoria.value;
+  categoria.replaceChildren(new Option("Tutte le categorie", ""));
+  for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
+  categoria.value = precedente;
+  const periodi = new Map(mostre.map((mostra) => [mostra.visita_id, mostra]));
+  for (const modalita of modalitaCatalogo) el("elenco-" + modalita).replaceChildren();
+  for (const elemento of risultato.elementi) aggiungiScheda(elemento, false, periodi.get(elemento.id));
+  for (const modalita of modalitaCatalogo) el("catalogo-" + modalita).hidden = !el("elenco-" + modalita).childElementCount;
+  el("elenco-guidata").scrollLeft = 0;
+  aggiornaCarosello();
+  mostraEsito(el("stato-visite"), risultato.elementi.length ? "" : "Nessuna esperienza corrisponde alla ricerca.");
+}
+
+async function caricaGiorno(versione, pagina) {
+  const elenco = el("elenco-giorno");
+  const altre = el("altre-del-giorno");
+  if (pagina === 1) elenco.replaceChildren();
+  altre.disabled = true;
+  const parametri = new URLSearchParams(new FormData(formGiorno));
+  parametri.set("pagina", pagina);
+  try {
+    const [risultato, mostre] = await Promise.all([
+      richiesta("/api/sessioni?" + parametri),
+      pagina === 1 ? richiesta("/api/mostre?data=" + parametri.get("data")) : null,
+    ]);
+    if (versione !== versioneCatalogo) return;
+    if (mostre) mostraEsito(el("mostre-del-giorno"), mostre.length ? "Mostra aperta: " + mostre[0].titolo : "");
+    paginaGiorno = pagina;
+    risultato.elementi.forEach((elemento) => aggiungiScheda(elemento, true));
+    altre.hidden = !risultato.ha_altre;
+    mostraEsito(el("stato-visite"), elenco.childElementCount ? "" : "Nessun orario per il giorno selezionato.");
+  } finally {
+    if (versione === versioneCatalogo) altre.disabled = false;
+  }
 }
 
 async function caricaCatalogo(pagina = 1) {
   const versione = ++versioneCatalogo;
-  const perGiorno = percorso === "giorno";
-  const elenco = el(perGiorno ? "elenco-giorno" : "elenco-visite");
-  const altre = el(perGiorno ? "altre-del-giorno" : "altre-visite");
-  altre.disabled = true;
-  if (pagina === 1) {
-    elenco.replaceChildren();
-    altre.hidden = true;
-    mostraEsito(el("stato-visite"), "Caricamento…");
-  }
+  mostraEsito(el("stato-visite"), "Caricamento…");
   try {
-    const parametri = perGiorno ? new URLSearchParams(new FormData(formGiorno)) : new URLSearchParams(ricerca);
-    parametri.set("pagina", pagina);
-    const [risultato, mostre] = await Promise.all([
-      richiesta((perGiorno ? "/api/sessioni?" : "/api/esperienze?") + parametri),
-      perGiorno && pagina === 1 ? richiesta("/api/mostre?data=" + parametri.get("data")) : null,
-    ]);
-    if (versione !== versioneCatalogo) return;
-    if (mostre) mostraEsito(el("mostre-del-giorno"), mostre.length ? "Mostra aperta: " + mostre[0].titolo : "");
-    if (perGiorno) paginaGiorno = pagina;
-    else {
-      paginaCatalogo = pagina;
-      const categoria = filtri.elements.categoria;
-      const selezionata = categoria.value;
-      categoria.replaceChildren(new Option("Tutte le categorie", ""));
-      for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
-      categoria.value = selezionata;
-    }
-    risultato.elementi.forEach((elemento) => aggiungiScheda(elemento, perGiorno));
-    altre.hidden = !risultato.ha_altre;
-    const testo = perGiorno ? "Nessun orario per il giorno selezionato." : "Nessuna esperienza corrisponde alla ricerca.";
-    mostraEsito(el("stato-visite"), elenco.childElementCount ? "" : testo);
+    if (percorso === "giorno") await caricaGiorno(versione, pagina);
+    else await caricaEsperienze(versione);
   } catch (errore) {
     if (versione === versioneCatalogo) mostraEsito(el("stato-visite"), messaggio(errore), true);
-  } finally {
-    if (versione === versioneCatalogo) altre.disabled = false;
   }
 }
 
@@ -125,7 +175,6 @@ function cambiaPercorso(nuovo) {
   el("elenco-giorno").hidden = !perGiorno;
   el("elenco-visite").hidden = perGiorno;
   mostraEsito(el("mostre-del-giorno"), "");
-  el("altre-visite").hidden = true;
   el("altre-del-giorno").hidden = true;
   if (!perGiorno || formGiorno.elements.data.value) caricaCatalogo();
   else mostraEsito(el("stato-visite"), "Seleziona un giorno per vedere gli ingressi, le visite guidate e le mostre.");
@@ -391,7 +440,6 @@ el("azzera-filtri").addEventListener("click", () => {
 });
 el("percorso-esperienze").addEventListener("click", () => cambiaPercorso("esperienze"));
 el("percorso-giorno").addEventListener("click", () => cambiaPercorso("giorno"));
-el("altre-visite").addEventListener("click", () => caricaCatalogo(paginaCatalogo + 1));
 el("altre-del-giorno").addEventListener("click", () => caricaCatalogo(paginaGiorno + 1));
 giorno.addEventListener("change", () => caricaFasce());
 formula.addEventListener("change", aggiornaFormula);

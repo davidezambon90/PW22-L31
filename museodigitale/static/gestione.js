@@ -83,7 +83,7 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
 
   collegaAudioguide(gestisciErrore);
   const caricaPrenotazioni = collegaRegistro(gestisciErrore);
-  return { gestioni: () => Promise.all(caricatori.map((carica) => carica())), caricaPrenotazioni };
+  return { caricaGuide: caricatori[0], caricaMostre: caricatori[1], caricaPrenotazioni };
 }
 
 function collegaRegistro(gestisciErrore) {
@@ -92,12 +92,14 @@ function collegaRegistro(gestisciErrore) {
   const pagine = el("pagine-prenotazioni");
   let pagina = 1;
   let progressivo = 0;
+  let attesa;
   richiesta("/api/listino").then(({ formule }) => {
     for (const formula of formule) filtri.elements.formula.add(new Option(formula.etichetta, formula.id));
     filtri.elements.formula.add(new Option("Storica", "storica"));
   }).catch((errore) => gestisciErrore(errore, esito));
 
   async function carica(numero = 1) {
+    clearTimeout(attesa);
     const versione = ++progressivo;
     const parametri = new URLSearchParams(new FormData(filtri));
     parametri.set("pagina", numero);
@@ -116,6 +118,17 @@ function collegaRegistro(gestisciErrore) {
     }
   }
 
+  filtri.elements.q.addEventListener("input", () => {
+    // Invalida subito le risposte delle ricerche precedenti, anche durante il debounce.
+    ++progressivo;
+    clearTimeout(attesa);
+    attesa = setTimeout(() => carica(), 300);
+  });
+  el("azzera-ricerca-prenotazioni").addEventListener("click", () => {
+    filtri.elements.q.value = "";
+    filtri.elements.q.focus();
+    carica();
+  });
   filtri.addEventListener("submit", (evento) => { evento.preventDefault(); carica(); });
   pagine.querySelector(".indietro").addEventListener("click", () => carica(pagina - 1));
   pagine.querySelector(".avanti").addEventListener("click", () => carica(pagina + 1));

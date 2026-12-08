@@ -258,3 +258,63 @@ td { font-size: .89rem; }
 @media (min-width: 1081px) {
   .indicatori { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
+
+/* Le attività mantengono i colori del museo, con sezioni e disposizione proprie. */
+.sezione-catalogo { margin-block: 1.75rem; min-width: 0; }
+.sezione-catalogo > h3 { font-size: clamp(1.45rem, 3vw, 2.2rem); margin-bottom: .28rem; }
+.sezione-catalogo > p { color: var(--attenuato); margin-bottom: .8rem; }
+.visita-autonoma { border-top: 3px solid var(--verde); }
+.visita-guidata { border-top: 3px solid #76968d; }
+.visita-mostra { border-top: 3px solid #b59866; }
+.immagine-mostra { width: 100%; aspect-ratio: 2.25; object-fit: cover; border-radius: .4rem; margin-bottom: .75rem; }
+.prossima-visita { margin-bottom: .65rem; }
+.carosello-guidate {
+  --colonne: 3;
+  display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto);
+  grid-auto-columns: calc((100% - 1.8rem) / 3); gap: .9rem;
+  overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
+  padding: .2rem .1rem .7rem;
+}
+.carosello-guidate > .visita { scroll-snap-align: start; }
+/* Gli indicatori si distribuiscono su più righe senza spingere le frecce fuori schermo. */
+.controlli-carosello { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .4rem; align-items: center; margin: .55rem auto 0; width: fit-content; max-width: 100%; }
+.pagine-carosello { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .4rem; }
+.pagine-carosello button { background: transparent; padding: 0; min-height: 2rem; width: 2rem; }
+.pagine-carosello button::before { content: ""; height: .55rem; width: .55rem; background: var(--bordo); border: 1px solid var(--verde); border-radius: 50%; }
+.pagine-carosello button[aria-current="true"]::before { background: var(--verde); }
+.orari-pubblici { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: .25rem .75rem; }
+.orari-pubblici dt { font-weight: 650; }
+.orari-pubblici dd { margin: 0; overflow-wrap: anywhere; }
+.campo-antispam { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#orari-contatti h3 { margin-bottom: .75rem; }
+@media (max-width: 1050px) {
+  .carosello-guidate { --colonne: 2; grid-auto-columns: calc((100% - .9rem) / 2); }
+}
+@media (max-width: 640px) {
+  .carosello-guidate { --colonne: 1; grid-auto-columns: 100%; grid-template-rows: auto; }
+}
+
+/* Superfici chiare e spazio sufficiente perché gli importi rimangano su una riga. */
+.pagina-admin { background: #f3f4ee; }
+.pagina-admin .scheda { box-shadow: 0 3px 14px #18393209; }
+.pannello-filtri { margin-bottom: .85rem; }
+#filtri-dashboard { margin-bottom: 0; }
+#totale_previsto_cent { white-space: nowrap; overflow-wrap: normal; font-size: clamp(1.05rem, 2.8vw, 2.15rem); }
+.distribuzione-orari { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .45rem 1.25rem; }
+.distribuzione-orari li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 2rem; align-items: center; gap: .6rem; }
+.distribuzione-orari meter { width: 100%; }
+#contenuto-anteprima { max-height: 12rem; overflow: auto; }
+#contenuto-anteprima ul:empty { display: none; }
+#problemi-anteprima { color: #842e20; }
+.riga-orario { display: grid; grid-template-columns: .65fr repeat(3, minmax(0, 1fr)); gap: .45rem .8rem; align-items: center; border-bottom: 1px solid var(--bordo); padding: .6rem 0; margin-bottom: .5rem; }
+.riga-orario legend { font-weight: 650; }
+.colonna-aperto { display: flex; gap: .4rem; align-items: center; }
+#vista-guide form, #vista-mostre form { max-width: 40rem; margin-top: 1rem; }
+.messaggio-informazioni { white-space: pre-wrap; overflow-wrap: anywhere; }
+#lista-informazioni details { min-width: 0; }
+@media (min-width: 1000px) {
+  .pagina-admin .indicatori { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .riga-orario { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

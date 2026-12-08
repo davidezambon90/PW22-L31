@@ -1,9 +1,10 @@
+import { collegaInformazioni, collegaOrari, collegaPanoramica } from "./operativita.js";
 import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 import { collegaGestione } from "./gestione.js";
 
 const API = "/api/admin";
 const elemento = (id) => document.getElementById(id);
-const viste = ["sessioni", "esperienze", "programmazioni", "prenotazioni", "gestione"];
+const viste = ["panoramica", "sessioni", "prenotazioni", "programmazioni", "esperienze", "guide", "mostre", "orari", "informazioni"];
 const formSessione = elemento("form-sessione");
 const formEsperienza = elemento("form-esperienza");
 const formRegola = elemento("form-regola");
@@ -19,6 +20,8 @@ const orarioRoma = new Intl.DateTimeFormat("it-IT", {
 });
 
 let csrf;
+let revisioneAnteprima = 0;
+let anteprimaValida = false;
 let sessioneConsultata = null;
 let opzioniVisite = new Map();
 
@@ -45,8 +48,12 @@ function attivaVista(tipo) {
     elemento("vista-" + vista).hidden = vista !== tipo;
     document.querySelector('[data-vista="' + vista + '"]').setAttribute("aria-pressed", vista === tipo);
   }
-  if (tipo === "gestione") gestione.gestioni();
-  else if (tipo === "prenotazioni") gestione.caricaPrenotazioni();
+  const caricatori = {
+    panoramica: caricaDashboard, prenotazioni: gestione.caricaPrenotazioni,
+    guide: gestione.caricaGuide, mostre: gestione.caricaMostre,
+    orari: caricaOrari, informazioni: caricaInformazioni,
+  };
+  if (caricatori[tipo]) caricatori[tipo]();
   else caricaLista(tipo);
 }
 
@@ -114,6 +121,7 @@ function impostaRegola(record) {
   }
   mostraCampiFrequenza();
   mostraCampoGuida(formRegola, "regola");
+  invalidaAnteprima();
 }
 
 /** I selettori riportano i tipi di visita anche quando il catalogo è su più pagine. */
@@ -128,6 +136,11 @@ async function caricaOpzioniVisite() {
     pagina += 1;
   }
   opzioniVisite = new Map(visite.map((visita) => [String(visita.id), visita]));
+  const categoria = elemento("panorama-categoria");
+  const precedente = categoria.value;
+  const categorie = [...new Set(visite.map((visita) => visita.categoria))].sort((a, b) => a.localeCompare(b, "it"));
+  categoria.replaceChildren(new Option("Tutte", ""), ...categorie.map((nome) => new Option(nome, nome)));
+  if (categorie.includes(precedente)) categoria.value = precedente;
   for (const [select, etichetta] of [
     [filtri.elements.visita_id, "Tutti i tipi di visita"],
     [formSessione.elements.visita_id, "Seleziona un tipo di visita"],
@@ -318,22 +331,6 @@ async function caricaPrenotazioni(sessione) {
   }
 }
 
-async function caricaDashboard() {
-  try {
-    const dati = await richiesta(API + "/dashboard");
-    for (const chiave of ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali"]) {
-      elemento(chiave).textContent = dati[chiave].toLocaleString("it-IT");
-    }
-    elemento("totale_previsto_cent").textContent = euro(dati.totale_previsto_cent);
-    elemento("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
-    const tasso = dati.tasso_occupazione;
-    elemento("tasso_occupazione").textContent = tasso === null ? "—"
-      : (tasso / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });
-  } catch (errore) {
-    gestisciErrore(errore, elemento("stato-admin"));
-  }
-}
-
 function esitoGenerazione(dati) {
   return "Sessioni create: " + dati.create + " · già presenti: " + dati.gia_presenti + " · trascorse: " + dati.trascorse + ".";
 }
@@ -345,7 +342,7 @@ function collegaModulo(tipo, inviaDati) {
   const esito = elemento("esito-" + tipo);
   form.addEventListener("submit", async (evento) => {
     evento.preventDefault();
-    if (invia.disabled || !csrf) return;
+    if (invia.disabled || !csrf || (tipo === "regola" && !anteprimaValida)) return;
     invia.disabled = true;
     mostraEsito(esito, "");
     try {
@@ -354,7 +351,7 @@ function collegaModulo(tipo, inviaDati) {
     } catch (errore) {
       gestisciErrore(errore, esito);
     } finally {
-      invia.disabled = false;
+      invia.disabled = tipo === "regola" && !anteprimaValida;
     }
   });
 }
@@ -384,13 +381,68 @@ async function salvaSessione(dati, id) {
   return id ? "Sessione aggiornata." : "Sessione creata.";
 }
 
-async function salvaRegola(dati, id) {
+function datiRegola(dati, id) {
   if (!id) dati.visita_id = Number(dati.visita_id);
   dati.fasce_orarie = dati.fasce_orarie.split(",").map((ora) => ora.trim()).filter(Boolean);
   dati.giorni_settimana = [...formRegola.querySelectorAll('[name="giorni_settimana"]:checked')]
     .map((casella) => Number(casella.value));
   dati.giorno_mese = dati.giorno_mese ? Number(dati.giorno_mese) : null;
   numeriAccesso(dati);
+  return dati;
+}
+
+function invalidaAnteprima() {
+  ++revisioneAnteprima;
+  anteprimaValida = false;
+  formRegola.querySelector('[type="submit"]').disabled = true;
+  elemento("risultato-anteprima").hidden = true;
+}
+
+function righeAnteprima(id, valori) {
+  elemento(id).replaceChildren(...valori.map((valore) => {
+    const riga = document.createElement("li");
+    riga.textContent = valore;
+    return riga;
+  }));
+}
+
+async function mostraAnteprima() {
+  if (!formRegola.reportValidity()) return;
+  invalidaAnteprima();
+  const revisione = revisioneAnteprima;
+  const id = modifica.regola;
+  const proposta = datiRegola(datiForm(formRegola), id);
+  if (id) proposta.regola_id = id;
+  try {
+    const dati = await scrivi("/programmazioni/anteprima", "POST", proposta);
+    if (revisione !== revisioneAnteprima) return;
+    elemento("risultato-anteprima").hidden = false;
+    const frase = proposta.frequenza === "mensile"
+      ? "Il giorno " + proposta.giorno_mese + " di ogni mese, alle " + proposta.fasce_orarie.join(" e ")
+        + ", dal " + dataBreve(proposta.data_iniziale) + " al " + dataBreve(proposta.data_finale) + "."
+      : "";
+    elemento("frase-anteprima").textContent = frase;
+    const valide = dati.sessioni.length || dati.gia_presenti;
+    anteprimaValida = Boolean(valide && !dati.problemi.length);
+    mostraEsito(elemento("conteggi-anteprima"), !valide && !dati.problemi.length
+      ? "Il periodo non produce sessioni future."
+      : dati.sessioni.length + " fasce nuove · " + dati.gia_presenti + " già presenti · " + dati.trascorse + " trascorse",
+      !anteprimaValida);
+    righeAnteprima("problemi-anteprima", dati.problemi);
+    righeAnteprima("date-anteprima", dati.sessioni.map((iso) => formatoData.format(new Date(iso))));
+    formRegola.querySelector('[type="submit"]').disabled = !anteprimaValida;
+  } catch (errore) {
+    if (revisione === revisioneAnteprima) gestisciErrore(errore, elemento("esito-regola"));
+  }
+}
+
+function dataBreve(iso) {
+  return new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", timeZone: "Europe/Rome" })
+    .format(new Date(iso + "T12:00:00Z"));
+}
+
+async function salvaRegola(dati, id) {
+  datiRegola(dati, id);
   const risposta = await scrivi("/programmazioni" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaRegola();
   await Promise.all([caricaLista("programmazioni"), caricaDashboard()]);
@@ -406,12 +458,15 @@ async function inizializza() {
     }
     csrf = sessione.csrf;
     elemento("esci").disabled = false;
-    await Promise.all([caricaOpzioniVisite(), caricaGuide(), caricaDashboard(), caricaLista("sessioni")]);
+    await Promise.all([caricaOpzioniVisite(), caricaGuide(), caricaDashboard()]);
   } catch (errore) {
     gestisciErrore(errore, elemento("stato-admin"));
   }
 }
 
+const caricaDashboard = collegaPanoramica(gestisciErrore);
+const caricaOrari = collegaOrari(scrivi, gestisciErrore);
+const caricaInformazioni = collegaInformazioni(scrivi, gestisciErrore);
 const gestione = collegaGestione({
   scrivi, gestisciErrore, aggiornaGuide: caricaGuide, aggiornaVisite: caricaOpzioniVisite,
 });
@@ -419,7 +474,7 @@ const gestione = collegaGestione({
 for (const tipo of viste) {
   document.querySelector('[data-vista="' + tipo + '"]').addEventListener("click", () => attivaVista(tipo));
   const navigazione = elemento("pagine-" + tipo);
-  if (!navigazione || tipo === "prenotazioni") continue;
+  if (!navigazione || !["sessioni", "esperienze", "programmazioni"].includes(tipo)) continue;
   navigazione.querySelector(".indietro").addEventListener("click", () => caricaLista(tipo, pagine[tipo] - 1));
   navigazione.querySelector(".avanti").addEventListener("click", () => caricaLista(tipo, pagine[tipo] + 1));
 }
@@ -434,6 +489,9 @@ elemento("ripristina-esperienza").addEventListener("click", () => impostaEsperie
 elemento("ripristina-sessione").addEventListener("click", () => impostaSessione());
 elemento("ripristina-regola").addEventListener("click", () => impostaRegola());
 formRegola.elements.frequenza.addEventListener("change", mostraCampiFrequenza);
+formRegola.addEventListener("input", invalidaAnteprima);
+formRegola.addEventListener("change", invalidaAnteprima);
+elemento("anteprima-regola").addEventListener("click", mostraAnteprima);
 formRegola.elements.visita_id.addEventListener("change", () => mostraCampoGuida(formRegola, "regola"));
 formSessione.elements.visita_id.addEventListener("change", () => mostraCampoGuida(formSessione, "sessione"));
 formEsperienza.elements.modalita.addEventListener("change", () => {

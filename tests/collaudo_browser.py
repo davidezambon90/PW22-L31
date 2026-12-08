@@ -50,24 +50,25 @@ def _accesso(pagina, base, utente, password, cartella):
 
 def _gestione(pagina, sigla, giorno, cartella):
     """Crea un’extra mostra, una guida e un percorso guidato dal gestionale."""
-    pagina.get_by_role("button", name="Guide e mostre").click()
+    pagina.get_by_role("button", name="Guide", exact=True).click()
     guida = "Guida dimostrativa " + sigla
     mostra = "Atlanti di prova " + sigla
     titolo = "Esplorazioni guidate " + sigla
     pagina.get_by_label("Nome e cognome", exact=True).fill(guida)
     pagina.get_by_role("button", name="Crea guida").click()
     expect(pagina.get_by_text("Guida salvata.")).to_be_visible()
+    pagina.get_by_role("button", name="Mostre temporanee", exact=True).click()
     pagina.get_by_label("Titolo mostra").fill(mostra)
     pagina.get_by_label("Descrizione mostra").fill("Mostra fittizia creata durante il collaudo.")
-    pagina.get_by_label("Apertura").fill(giorno.isoformat())
-    pagina.get_by_label("Chiusura").fill((giorno + timedelta(days=14)).isoformat())
+    pagina.locator("#form-mostra").get_by_label("Apertura").fill(giorno.isoformat())
+    pagina.locator("#form-mostra").get_by_label("Chiusura").fill((giorno + timedelta(days=14)).isoformat())
     pagina.get_by_role("button", name="Crea mostra").click()
     expect(pagina.get_by_text("Mostra salvata.")).to_be_visible()
 
-    pagina.get_by_role("button", name="Tipi di visita", exact=True).click()
+    pagina.get_by_role("button", name="Esperienze", exact=True).click()
     pagina.get_by_label("Titolo", exact=True).fill(titolo)
     pagina.get_by_label("Descrizione", exact=True).fill("Visita fittizia del progetto universitario.")
-    pagina.get_by_label("Categoria").fill("Collaudo")
+    pagina.locator("#form-esperienza").get_by_label("Categoria", exact=True).fill("Collaudo")
     pagina.get_by_role("button", name="Crea tipo di visita").click()
     expect(pagina.get_by_text("Tipo di visita creato.")).to_be_visible()
     pagina.get_by_role("button", name="Programmazione", exact=True).click()
@@ -76,12 +77,21 @@ def _gestione(pagina, sigla, giorno, cartella):
     form.get_by_label("Frequenza").select_option("settimanale")
     form.get_by_label("Data iniziale").fill(giorno.isoformat())
     form.get_by_label("Data finale").fill((giorno + timedelta(days=14)).isoformat())
-    giorno_breve = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"][giorno.weekday()]
-    form.get_by_role("checkbox", name=giorno_breve).check()
+    settimana = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"]
+    form.get_by_role("checkbox", name=settimana[giorno.weekday()]).check()
     form.get_by_label("Fasce orarie (Roma)").fill("10:00, 11:30")
     form.get_by_label("Durata delle sessioni (minuti)").fill("75")
     form.get_by_label("Guida della programmazione").select_option(label=guida)
+    form.get_by_label("Frequenza").select_option("mensile")
+    form.get_by_label("Ripeti ogni mese il giorno").select_option(str(giorno.day))
+    form.get_by_role("button", name="Mostra anteprima").click()
+    expect(pagina.locator("#frase-anteprima")).to_contain_text("di ogni mese")
+    expect(pagina.locator("#date-anteprima li")).to_have_count(2)
     _screenshot(pagina, cartella, "pianificazione", pagina_intera=True)
+    form.get_by_label("Frequenza").select_option("settimanale")
+    expect(form.get_by_role("button", name="Programma e genera")).to_be_disabled()
+    form.get_by_role("button", name="Mostra anteprima").click()
+    expect(pagina.locator("#date-anteprima li")).to_have_count(6)
     form.get_by_role("button", name="Programma e genera").click()
     expect(pagina.locator("#esito-regola")).to_contain_text("Sessioni create: 6")
 
@@ -154,6 +164,13 @@ def _registro(pagina, giorno, stato):
     expect(record).to_contain_text("3 partecipanti · 2 audioguide")
     expect(record).to_contain_text("61,00")
     expect(record).to_contain_text(stato)
+    ricerca = filtri.get_by_label("Nome o email del referente")
+    ricerca.fill("ASSENTE")
+    expect(pagina.locator("#stato-elenco-prenotazioni")).to_contain_text("Nessuna prenotazione")
+    ricerca.fill("COLLAUDO@EXAMPLE")
+    expect(record).to_be_visible()
+    filtri.get_by_role("button", name="Azzera ricerca").click()
+    expect(ricerca).to_have_value("")
     pagina.get_by_label("Giorno di ritiro").fill(giorno.isoformat())
     pagina.get_by_role("button", name="Conta audioguide").click()
     expect(pagina.locator("#totale-audio-giorno")).to_contain_text("2" if stato == "attiva" else "0")
@@ -166,27 +183,125 @@ def _annulla(pagina, codice):
     expect(pagina.get_by_text("Prenotazione annullata.")).to_be_visible()
 
 
+def _carosello(pagina, cartella=None, attese=14):
+    """Verifica pagine, frecce e tastiera sul catalogo completo."""
+    elenco = pagina.locator("#elenco-guidata")
+    expect(elenco.locator(".visita")).to_have_count(attese)
+    expect(pagina.locator("#controlli-guidate")).to_be_visible()
+    if pagina.viewport_size["width"] >= 1000:
+        assert elenco.evaluate("(elenco) => getComputedStyle(elenco).gridTemplateRows.split(' ').length") == 2
+    pagina.get_by_role("button", name="Pagina successiva delle visite guidate").click()
+    expect(pagina.get_by_role("button", name="Pagina 2 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    pagina.get_by_role("button", name="Pagina precedente delle visite guidate").click()
+    expect(pagina.get_by_role("button", name="Pagina 1 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    ultimo = pagina.locator("#pagine-guidate button").last
+    ultimo.click()
+    expect(ultimo).to_have_attribute("aria-current", "true")
+    elenco.press("Home")
+    expect(pagina.get_by_role("button", name="Pagina 1 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    _screenshot(pagina, cartella, "esperienze", "#catalogo-guidata")
+
+
+def _panorama(pagina, giorno):
+    nav = pagina.get_by_role("navigation", name="Sezioni amministrative")
+    nav.get_by_role("button", name="Panoramica").click()
+    filtro = pagina.locator("#filtri-dashboard")
+    filtro.get_by_label("Periodo delle sessioni").select_option("personalizzato")
+    filtro.get_by_label("Dal giorno", exact=True).fill(giorno.isoformat())
+    filtro.get_by_label("Al giorno", exact=True).fill(giorno.isoformat())
+    return filtro
+
+
+def _informazioni(pubblico, admin, cartella):
+    form = pubblico.locator("#form-informazioni")
+    form.get_by_label("Nome e cognome", exact=True).fill("Visitatrice collaudo")
+    form.get_by_label("Email").fill("informazioni@example.com")
+    form.get_by_label("Categoria della richiesta").select_option("gruppi")
+    form.get_by_label("Messaggio").fill("Possiamo prenotare una visita di gruppo? <b>Collaudo</b>")
+    form.get_by_role("button", name="Invia richiesta").click()
+    expect(pubblico.locator("#esito-informazioni")).to_have_text("La richiesta è stata registrata correttamente.")
+    _screenshot(pubblico, cartella, "orari-contatti", "#orari-contatti")
+    admin.get_by_role("button", name="Richieste informazioni", exact=True).click()
+    filtri = admin.locator("#filtri-informazioni")
+    filtri.get_by_label("Categoria").select_option("gruppi")
+    filtri.get_by_label("Stato").select_option("nuova")
+    filtri.get_by_role("button", name="Filtra richieste").click()
+    voce = admin.locator("#lista-informazioni li").filter(has_text="Visitatrice collaudo")
+    voce.locator("summary").click()
+    expect(voce.get_by_text("<b>Collaudo</b>", exact=False)).to_be_visible()
+    voce.get_by_role("button", name="Segna come gestita").click()
+    expect(admin.locator("#stato-elenco-informazioni")).to_contain_text("contrassegnata come gestita")
+    filtri.get_by_label("Stato").select_option("gestita")
+    filtri.get_by_role("button", name="Filtra richieste").click()
+    expect(voce).to_contain_text("Gestita")
+
+
+def _modifica_orario(admin, giorno, mostra, cartella):
+    admin.get_by_role("button", name="Orari del museo", exact=True).click()
+    form = admin.locator("#form-orari")
+    riga = form.locator(f'[data-giorno="{giorno.isoweekday()}"]')
+    salva = form.get_by_role("button", name="Salva orari")
+    expect(salva).to_be_enabled()
+    riga.get_by_label("Chiusura").fill("12:45")
+    salva.click()
+    expect(admin.locator("#lista-orari-avvisi")).to_contain_text(mostra)
+    _screenshot(admin, cartella, "orari-admin", "#vista-orari")
+    riga.get_by_label("Chiusura").fill("18:00")
+    salva.click()
+    expect(admin.locator("#lista-orari-avvisi")).not_to_contain_text(mostra)
+
+
+def _scorri_touch(contesto, pagina):
+    """Esegue un gesto orizzontale reale nel viewport con touch abilitato."""
+    elenco = pagina.locator("#elenco-guidata")
+    elenco.evaluate("(nodo) => nodo.scrollIntoView({block: 'center'})")
+    riquadro = elenco.bounding_box()
+    y = int(riquadro["y"] + min(60, riquadro["height"] / 2))
+    destra = int(riquadro["x"] + riquadro["width"] - 26)
+    cdp = contesto.new_cdp_session(pagina)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": destra, "y": y}]})
+    for scarto in (45, 105, 175, 240, 280):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": destra - scarto, "y": y}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    pagina.wait_for_function("document.querySelector('#elenco-guidata').scrollLeft > 50")
+    cdp.detach()
+
+
 def _viewports(browser, storage, base, giorno, mostra):
     """Verifica il modulo combinato, il login e le sezioni admin sui sei viewport."""
     for larghezza, altezza in VIEWPORT:
         opzioni = dict(viewport={"width": larghezza, "height": altezza}, locale="it-IT", reduced_motion="reduce")
-        with browser.new_context(**opzioni, device_scale_factor=1.25 if larghezza == 1536 else 1) as contesto:
+        with browser.new_context(**opzioni, has_touch=larghezza == 390, device_scale_factor=1.25 if larghezza == 1536 else 1) as contesto:
             pagina = contesto.new_page()
             pagina.goto(base)
+            _carosello(pagina, attese=15)
+            if larghezza == 390:
+                _scorri_touch(contesto, pagina)
             _scegli_pacchetto(pagina, giorno, mostra)
             expect(pagina.locator("#fascia-mostra option").filter(has_text=mostra)).to_contain_text("20 posti disponibili")
-            _layout(pagina, [".barra", "#ricerca-giorno", "#form-prenota", "#fascia-mostra", "#form-annulla"])
+            _layout(pagina, [".barra", "#ricerca-giorno", "#form-prenota", "#fascia-mostra", "#form-annulla", "#form-informazioni"])
             pagina.goto(base + "/admin/login")
             _layout(pagina, ["#form-login", "#password"])
         with browser.new_context(**opzioni, storage_state=storage) as contesto:
             pagina = contesto.new_page()
             pagina.goto(base + "/admin")
-            _layout(pagina, ["#dashboard", "#form-sessione", "#filtri-sessioni"])
+            _layout(pagina, ["#dashboard", "#filtri-dashboard"])
+            assert pagina.locator("#totale_previsto_cent").evaluate("""(el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return range.getClientRects().length === 1;
+            }""")
+            pagina.get_by_role("button", name="Sessioni", exact=True).click()
+            _layout(pagina, ["#form-sessione", "#filtri-sessioni"])
             pagina.get_by_role("button", name="Programmazione", exact=True).click()
             pagina.get_by_label("Frequenza").select_option("settimanale")
             _layout(pagina, [".nav-gestione", "#form-regola", "#campo-settimana"])
             _registro(pagina, giorno, "annullata")
             _layout(pagina, ["#filtri-prenotazioni", "#lista-prenotazioni", "#form-audio-giorno"])
+            pagina.get_by_role("button", name="Orari del museo", exact=True).click()
+            _layout(pagina, ["#form-orari", "#stato-orari-avvisi"])
+            pagina.get_by_role("button", name="Richieste informazioni", exact=True).click()
+            _layout(pagina, ["#filtri-informazioni", "#lista-informazioni"])
         print(f"Viewport CSS {larghezza}×{altezza}: controlli e assenza di overflow verificati.")
 
 
@@ -202,25 +317,36 @@ def collauda(base, utente, password, chromium, cartella):
             pagina.on("pageerror", lambda errore: errori.append(str(errore)))
 
         _accesso(admin, base, utente, password, cartella)
-        totale_iniziale = admin.locator("#totale_previsto_cent").inner_text()
+        _screenshot(admin, cartella, "dashboard")
         oggi = datetime.now(ZoneInfo("Europe/Rome")).date()
         pubblico.goto(base)
         expect(pubblico.locator(".visita").first).to_be_visible()
         _screenshot(pubblico, cartella, "homepage")
-        _apri_giorno(pubblico, oggi + timedelta(days=1))
+        _carosello(pubblico, cartella)
+        prossimo = oggi + timedelta(days=1)
+        if prossimo.weekday() == 0:
+            prossimo += timedelta(days=1)
+        _apri_giorno(pubblico, prossimo)
         _screenshot(pubblico, cartella, "catalogo", "#visite")
         giorno = oggi + timedelta(days=55)
+        while giorno.weekday() not in (1, 2, 3, 4):
+            giorno += timedelta(days=1)
         mostra = _gestione(admin, uuid4().hex[:6], giorno, cartella)
         _scegli_pacchetto(pubblico, giorno, mostra)
         codice = _prenota(pubblico, cartella)
 
-        admin.reload()
-        expect(admin.locator("#totale_previsto_cent")).not_to_have_text(totale_iniziale)
-        expect(admin.locator("#totale_previsto_cent")).not_to_have_text("—")
+        filtro = _panorama(admin, giorno)
+        expect(admin.locator("#totale_previsto_cent")).to_contain_text("61,00")
+        filtro.get_by_label("Tipologia").select_option("mostra")
+        expect(admin.locator("#visite_future")).to_have_text("1")
+        expect(admin.locator("#totale_previsto_cent")).to_contain_text("61,00")
+        expect(admin.locator("#audioguide_totali")).to_have_text("0")
         _registro(admin, giorno, "attiva")
+        _modifica_orario(admin, giorno, mostra, cartella)
+        _informazioni(pubblico, admin, cartella)
         _annulla(pubblico, codice)
-        admin.reload()
-        expect(admin.locator("#totale_previsto_cent")).to_have_text(totale_iniziale)
+        _panorama(admin, giorno)
+        expect(admin.locator("#totale_previsto_cent")).to_contain_text("0,00")
         _registro(admin, giorno, "annullata")
         _viewports(browser, admin.context.storage_state(), base, giorno, mostra)
         admin.get_by_role("button", name="Esci", exact=True).click()

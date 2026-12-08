@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% block script %}
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='contatti.js') }}"></script>
 {% endblock %}
 {% block navigazione %}
   <nav class="nav-pubblica" aria-label="Navigazione principale">
     <a href="#museo">Il museo</a>
     <a href="#visite">Visite</a>
+    <a href="#orari-contatti">Orari e contatti</a>
     <a href="#annulla">Annulla prenotazione</a>
   </nav>
   <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
@@ -66,18 +68,40 @@
       </form>
       <p id="mostre-del-giorno" class="esito" hidden></p>
       <p id="stato-visite" class="esito" role="status">Caricamento delle visite…</p>
-      <div id="elenco-visite" class="griglia-visite"></div>
+      <div id="elenco-visite">
+        <section class="sezione-catalogo" aria-labelledby="titolo-permanente" id="catalogo-autonoma">
+          <h3 id="titolo-permanente">Collezione permanente</h3>
+          <p>Visita la collezione al tuo ritmo. Puoi ritirare un’audioguida fisica in biglietteria.</p>
+          <div class="griglia-visite" id="elenco-autonoma"></div>
+        </section>
+        <section class="sezione-catalogo" aria-labelledby="titolo-guidate" id="catalogo-guidata">
+          <h3 id="titolo-guidate">Visite guidate</h3>
+          <p>Percorsi tematici con una guida del museo.</p>
+          <div id="elenco-guidata" class="carosello-guidate" tabindex="0" role="region" aria-label="Carosello delle visite guidate"></div>
+          <div class="controlli-carosello" id="controlli-guidate" hidden>
+            <button type="button" class="bordo" id="guidate-indietro" aria-label="Pagina precedente delle visite guidate">←</button>
+            <div class="pagine-carosello" id="pagine-guidate" role="group" aria-label="Pagine delle visite guidate"></div>
+            <button type="button" class="bordo" id="guidate-avanti" aria-label="Pagina successiva delle visite guidate">→</button>
+          </div>
+        </section>
+        <section class="sezione-catalogo" aria-labelledby="titolo-mostre" id="catalogo-mostra">
+          <h3 id="titolo-mostre">Mostre temporanee</h3>
+          <p>Prenota un ingresso alla mostra oppure abbinalo al museo.</p>
+          <div class="griglia-visite" id="elenco-mostra"></div>
+        </section>
+      </div>
       <div id="elenco-giorno" class="griglia-visite" hidden></div>
       <button id="altre-del-giorno" class="bordo altre-visite" type="button" hidden>Mostra altri orari</button>
-      <button id="altre-visite" class="bordo altre-visite" type="button" hidden>Mostra altre visite</button>
       <template id="modello-visita">
         <article class="scheda visita">
+          <img class="immagine-mostra" src="{{ url_for('static', filename='media/carta-nautica.webp') }}" width="1200" height="800" loading="lazy" alt="" hidden>
           <div class="testa-visita">
             <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2Z"/></svg>
             <span class="categoria-visita"></span>
           </div>
           <h3></h3>
           <p class="descrizione"></p>
+          <p class="prossima-visita nota" hidden></p>
           <div class="azioni">
             <span class="durata-visita"></span>
             <button type="button" class="link-pulsante scegli">Scopri gli orari <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
@@ -158,6 +182,37 @@
         <button type="submit" class="bordo">Annulla prenotazione</button>
       </form>
       <p id="stato-annulla" class="esito" role="status" hidden></p>
+    </div>
+  </section>
+  <section class="fascia-catalogo" id="orari-contatti" aria-labelledby="titolo-orari-contatti">
+    <div class="contenitore griglia-prenotazione">
+      <div>
+        <p class="soprattitolo"><span></span> Organizza la visita</p>
+        <h2 id="titolo-orari-contatti">Orari e contatti</h2>
+        <p class="nota">Museo Atlante racconta la navigazione e la cartografia. Offre ingressi alla collezione, visite guidate, mostre temporanee e audioguide fisiche.</p>
+        <dl id="orari-pubblici" class="orari-pubblici"></dl>
+        <p id="stato-orari-pubblici" class="esito" role="status"></p>
+        <a class="pulsante bordo" href="#visite">Prenota una visita</a>
+      </div>
+      <div class="scheda pannello-admin">
+        <h3>Richiedi informazioni</h3>
+        <form id="form-informazioni" method="post">
+          <div class="campo"><label for="info-nome">Nome e cognome</label><input id="info-nome" name="nome" autocomplete="name" maxlength="120" required></div>
+          <div class="campo"><label for="info-email">Email</label><input id="info-email" name="email" autocomplete="email" type="email" maxlength="254" required></div>
+          <div class="campo"><label for="info-categoria">Categoria della richiesta</label>
+            <select id="info-categoria" name="categoria" required>
+              <option value="">Scegli una categoria</option><option value="generali">Informazioni generali</option>
+              <option value="gruppi">Visite di gruppo</option><option value="privati">Eventi privati</option>
+              <option value="altro">Altre richieste</option>
+            </select>
+          </div>
+          <div class="campo"><label for="info-messaggio">Messaggio</label><textarea id="info-messaggio" name="messaggio" rows="4" maxlength="2000" required></textarea></div>
+          <div class="campo-antispam" aria-hidden="true"><label for="info-sito">Sito web</label><input id="info-sito" name="sito_web" tabindex="-1" autocomplete="off"></div>
+          <p class="nota" id="nota-info">Museo Atlante è un progetto dimostrativo universitario. Le richieste restano nel gestionale e sono consultabili dagli amministratori. Usa dati fittizi.</p>
+          <button type="submit" aria-describedby="nota-info">Invia richiesta</button>
+        </form>
+        <p id="esito-informazioni" class="esito" role="status" hidden></p>
+      </div>
     </div>
   </section>
 {% endblock %}
