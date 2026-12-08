@@ -553,3 +553,100 @@ SQLite serializza le scritture e il prototipo usa una sola istanza applicativa. 
 | Controlli complementari | `node --check` e `pip check` superati. Verificate 38 coppie metodo–percorso contro la mappa Flask e resi in Chromium tutti e sette i diagrammi della documentazione. |
 
 Il collaudo Docker è stato eseguito su Linux Cloud. Compose ha confermato il solo container applicativo, il volume SQLite e la porta predefinita 8080. Per la prova in Cloud sono state usate la porta host 18083 e una CA temporanea del proxy, fornita alla build come segreto. Le procedure PowerShell per Docker Desktop, il backup e il seed sono nel README. Le catture del collaudo sono in [docs/screenshot](docs/screenshot).
+
+## Rifinitura – Calendario di apertura e operatività del museo
+
+### Percorsi pubblici e amministrativi
+
+Il catalogo presenta la collezione permanente, le visite guidate e le mostre in tre sezioni. La prossima fascia mostrata sulle card proviene dal calendario e privilegia una fascia ancora acquistabile. Il carosello delle guidate usa griglia CSS, scorrimento nativo e snapping. Su desktop dispone le card su due righe. Le pagine API vengono lette tutte prima di calcolare frecce e indicatori, così ogni risultato filtrato è raggiungibile. Il percorso per giorno conserva una griglia paginata in ordine d’orario. Il pulsante Prenota seleziona la sessione scelta nel relativo modulo.
+
+La panoramica è distinta dalle altre otto sezioni operative. Il personale può consultare gli appuntamenti, il registro, le programmazioni, le esperienze, le guide, le mostre, gli orari e le richieste informazioni. I filtri della panoramica basano il periodo sul giorno di erogazione nel fuso Europe/Rome. Oggi, 7 giorni e 30 giorni includono il giorno corrente. L’intervallo personalizzato comprende entrambe le date. Il filtro del registro per nome o email usa la conversione Unicode in minuscolo e la ricerca parziale sul database prima della paginazione. Il frontend aspetta 300 ms e ignora le risposte che appartengono a ricerche superate.
+
+### Conteggi della panoramica
+
+Il backend seleziona le sessioni che corrispondono a periodo, tipologia e categoria. Una prenotazione attiva rientra nei KPI se almeno uno dei suoi accessi è tra queste sessioni. Per un pacchetto, prenotazione, persone e importo intero sono contati una volta anche se entrambi gli accessi corrispondono. Occupazione e disponibilità contano soltanto i posti impegnati nelle sessioni selezionate. Per esempio, tre persone in un pacchetto impegnano tre posti nel museo e tre nella mostra, ma sono sempre tre partecipanti. Filtrando solo mostra, l’importo del pacchetto è incluso una volta e si contano solo i tre posti della mostra.
+
+Le audioguide sono attribuite alla sessione principale del museo. Il filtro mostra da sola non attribuisce dispositivi alla sala. Il grafico descrittivo aggrega le prenotazioni attive per orario locale. Un pacchetto può comparire in due fasce nel grafico, mentre nei KPI resta un’unica prenotazione. Indicatori e grafico leggono la stessa fotografia SQLite. Gli importi economici sono presentati come previsioni di pagamento in loco.
+
+### Orari, anteprima e conservazione dei dati
+
+```mermaid
+erDiagram
+    ORARI_MUSEO {
+        int giorno PK
+        string apertura "Nulla se chiuso"
+        string chiusura "Nulla se chiuso"
+        string ultimo_ingresso "Facoltativo"
+    }
+    RICHIESTE_INFORMAZIONI {
+        int id PK
+        string nome
+        string email
+        string categoria
+        string messaggio
+        datetime creata_il
+        datetime gestita_il "Facoltativa"
+        string codice_demo UK
+    }
+```
+
+La settimana ha sette righe, indicizzate da 1 lunedì a 7 domenica. Gli orari sono locali e non attraversano la mezzanotte. La chiusura non è un’ora di ingresso valida. Per una guida, l’inizio è dentro l’apertura e la fine può coincidere con la chiusura. Per autonome e mostre si controlla anche l’ultimo ingresso, se presente. Se un giorno viene chiuso o ridotto, le sessioni future incompatibili compaiono nell’elenco amministrativo. Il salvataggio degli orari non riscrive disponibilità, appuntamenti o prenotazioni. Evita quindi modifiche implicite a un servizio già prenotato. Le date del calendario continuano a essere archiviate in UTC.
+
+```mermaid
+sequenceDiagram
+    actor A as Amministratore
+    participant F as Flask
+    participant D as SQLite
+    A->>F: Anteprima della regola con CSRF
+    F->>D: Legge calendario, orari e assegnazioni delle guide
+    F-->>A: Restituisce date e conflitti per fascia
+    A->>F: Conferma la programmazione
+    F->>D: BEGIN IMMEDIATE
+    F->>D: Ripete i controlli sulla situazione corrente
+    alt Tutte le nuove fasce sono valide
+        F->>D: Inserisce la regola e le nuove sessioni
+        F->>D: COMMIT
+    else Esiste almeno un conflitto
+        F->>D: ROLLBACK
+        F-->>A: Indica la fascia incompatibile
+    end
+```
+
+L’anteprima e la generazione condividono i controlli sulle fasce candidate. Le nuove sessioni vengono inserite dopo la verifica dell’intero lotto. L’anteprima indica anche quante fasce esistono già o sono trascorse. Le ricorrenze mensili saltano i mesi che non contengono il giorno scelto. Un periodo privo di sessioni future produce un messaggio esplicito. La conferma ripete i controlli sotto lock perché il calendario può cambiare dopo l’anteprima. Restano operativi i controlli sulle guide, sulle mostre e sulla capienza.
+
+### Richieste informazioni
+
+Il modulo pubblico registra nome, indirizzo email, categoria e messaggio. Usa gli stessi limiti dei campi testuali del progetto, controlla il formato email e limita il messaggio a 2.000 caratteri. Un campo esca invisibile e un limite di tre messaggi in dieci minuti per email riducono gli invii automatici senza dipendenze esterne. Si tratta di una misura dimostrativa, aggirabile cambiando indirizzo. I messaggi sono consultabili solo dall’area amministrativa. Il rendering usa testo, così gli elementi HTML inseriti nel messaggio non vengono interpretati. Il personale può filtrare per categoria e stato e conservare la data di gestione. Il modulo non avvia invii email.
+
+### Contratti API aggiunti
+
+| Metodo e percorso | Contratto |
+| --- | --- |
+| `GET /api/orari` | Settimana di apertura, inclusi i giorni chiusi e l’eventuale ultimo ingresso. |
+| `POST /api/richieste-informazioni` | Registra `nome`, `email`, `categoria` e `messaggio`. Risponde `201` senza restituire dati personali. `400` per input invalido e `429` per limite invii. |
+| `GET /api/admin/orari` | Settimana e sessioni future incompatibili. |
+| `PUT /api/admin/orari` | Salva sette giorni distinti con `giorno`, `aperto`, `apertura`, `chiusura` e `ultimo_ingresso`; restituisce le sessioni da verificare. |
+| `POST /api/admin/programmazioni/anteprima` | Dati della regola ed eventuale `regola_id`. Restituisce `sessioni` UTC, `gia_presenti`, `trascorse` e `problemi`. |
+| `GET /api/admin/richieste-informazioni` | Registro paginato con `categoria`, `stato` (`nuova` o `gestita`) e `pagina`. |
+| `PATCH /api/admin/richieste-informazioni/{id}` | Accetta `{"gestita": true}`, registrando la prima data di gestione. |
+
+`GET /api/admin/dashboard` accetta `periodo` (`oggi`, `7`, `30` o `personalizzato`), `da` e `a` per l’intervallo, `modalita` e `categoria`. Restituisce anche `posti_disponibili` e `per_fascia`. In assenza di periodo continua a usare le sessioni future. `GET /api/admin/prenotazioni` accetta `q`, combinabile con i filtri già disponibili. `GET /api/esperienze?dettagli=1` aggiunge `prossima` con una fascia reale e i posti rimasti o `null`. Le rotte amministrative continuano a richiedere autenticazione e CSRF sulle scritture.
+
+### Aggiornamento SQLite e seed
+
+Dallo schema del commit `417d5c0` la migrazione aggiunge le due tabelle e inizializza la settimana. Il backup precede le scritture. Le righe di amministratori, sessioni, prenotazioni e programmazioni restano identiche alla copia precedente. La seconda esecuzione riconosce lo schema aggiornato. In un database nuovo `init-db` crea la struttura e la settimana predefinita. Il README descrive l’aggiornamento Docker Desktop con conservazione del volume, la copia del backup e l’avvio locale.
+
+Il seed usa i giorni e le fasce compatibili con gli orari configurati. Conserva le sessioni dei dataset già caricati, incluse quelle fuori dall’orario corrente, che vengono segnalate al personale. Su un database demo precedente aggiunge le sole richieste di esempio che mancano. I quattro messaggi fittizi hanno marcatori univoci e comprendono stati nuovi e gestiti. Nessuna prenotazione manuale viene sovrascritta.
+
+### Collaudo della rifinitura
+
+| Verifica | Esito |
+| --- | --- |
+| Suite Python | **83 test superati, 0 falliti, 0 saltati** con Python 3.12.14 e pytest 9.2.0. |
+| Chromium | Verificati 1536×864 a fattore di scala del dispositivo 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Il test copre frecce, indicatori, tastiera e gesto touch, oltre a ricerca, anteprime settimanale e mensile, pacchetto, filtri, orari e gestione di un messaggio di prova. Nei viewport finali i controlli verificati erano visibili e la pagina non produceva overflow orizzontale. |
+| Correzione responsive | A 390×844 la fila di indicatori poteva spingere le frecce fuori schermo. Gli indicatori si dispongono ora su più righe e il controllo completo è stato ripetuto. |
+| Docker Compose | Verificati avvio con schema nuovo, seed ripetuto, rifiuto dello schema precedente da parte di `init-db`, migrazione con backup e seconda esecuzione. Sul volume derivato da `417d5c0` le tabelle precedenti coincidevano con la copia; account e codice già emesso funzionavano. Il seed ha aggiunto quattro richieste e ha riportato zero aggiunte al secondo passaggio. |
+| Dataset di collaudo | 14 visite guidate, 3 mostre, 120 sessioni future, 5 storiche, 174 prenotazioni e 4 richieste di informazioni. Le quantità variano in base al giorno di caricamento e alle aperture configurate. |
+| Controlli complementari | Sintassi JavaScript e dipendenze verificate. Le 45 coppie metodo–percorso delle tabelle corrispondono alla mappa Flask e i nove diagrammi Mermaid sono stati resi in Chromium. |
+
+Il collaudo Docker è stato eseguito su Linux Cloud. Compose ha confermato il volume persistente e il binding locale predefinito su 8080. Per la prova in Cloud sono state utilizzate la porta 18083 e una CA temporanea del proxy, passata alla build come segreto. Gli screenshot sono in [docs/screenshot](docs/screenshot).

@@ -1,6 +1,6 @@
 # PW22-L31 – MuseoDigitale
 
-MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico consente di prenotare la collezione permanente, una visita guidata o una mostra e di combinare due accessi in un’unica prenotazione. Il pagamento è previsto alla biglietteria. Il personale gestisce guide, mostre, esperienze, sessioni e prenotazioni nell’area amministrativa.
+MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico distingue collezione permanente, visite guidate e mostre e permette di consultare gli appuntamenti per giorno, prenotare accessi combinati e inviare richieste di informazioni. Il personale gestisce orari, programmazione, guide, mostre e registro delle prenotazioni nell’area amministrativa.
 
 ## Windows 11 con Docker Desktop
 
@@ -35,7 +35,9 @@ Dalla stessa directory Compose usata in precedenza, conserva il volume `dati_mus
     docker compose run --rm --no-deps app flask --app museodigitale migrate-db
     docker compose up -d
 
-Il comando crea prima un backup in `/data/museo.backup-*.sqlite3`, poi aggiorna lo schema in una transazione. Le sessioni già presenti sono conservate come importate. Per riaprire una sessione futura in catalogo, completane i requisiti dal calendario, assegnando una guida attiva e una capienza entro 20 posti. I codici precedenti continuano a funzionare per l’annullamento. Le prenotazioni importate hanno formula storica, zero audioguide e importi non valorizzati. Leggi il nome esatto nella sua risposta. Dopo l’avvio puoi conservarne una copia fuori dal volume con `docker compose cp app:/data/NOME_DEL_BACKUP.sqlite3 .`. L’account amministrativo esistente resta valido. Un secondo `migrate-db` riconosce lo schema aggiornato.
+Il comando crea prima un backup in `/data/museo.backup-*.sqlite3`, poi aggiorna lo schema in una transazione. Leggi il nome esatto nella sua risposta. Dopo l’avvio conserva una copia fuori dal volume con `docker compose cp app:/data/NOME_DEL_BACKUP.sqlite3 .`. L’account amministrativo e i codici esistenti sono preservati. La seconda esecuzione riconosce lo schema aggiornato.
+
+Dalla versione con servizi museali (`417d5c0` e successiva) la migrazione aggiunge orari e richieste informazioni. Gli appuntamenti esistenti incompatibili con i nuovi orari sono elencati in **Orari del museo → Sessioni da verificare**. Restano nel calendario al loro orario e conservano le prenotazioni. Le migrazioni da versioni più vecchie mantengono le regole già documentate per l’importazione di sessioni e importi storici.
 
 Apri [Museo Atlante](http://localhost:8080/) e l’[area amministrativa](http://localhost:8080/admin). Compose pubblica la porta 8080 solo sull’indirizzo locale. `docker compose down` conserva il volume. L’opzione `-v` rimuove il volume e i dati. Per fermare e riaprire il prototipo puoi usare `docker compose stop` e `docker compose up -d`.
 
@@ -54,11 +56,11 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 
 ## Dimostrazione
 
-- Nel catalogo usa Cerca per giorno per vedere subito gli ingressi, le visite guidate, le mostre e i posti rimasti. In alternativa esplora le esperienze e apri le date di quella che ti interessa.
-- Scegli una formula, un orario ed eventualmente un secondo ingresso alla mostra. Indica da una a dieci persone e le eventuali audioguide, quindi calcola il riepilogo e conferma. Conserva il codice per annullare.
-- In amministrazione crea guide e mostre nella sezione dedicata. Usa il calendario per una sessione singola o crea una programmazione ricorrente. Per la collezione permanente la capienza predefinita è 40, per la mostra 20 e per la visita guidata 15, con limite di 20 per le guidate.
-- `seed-demo` carica la collezione permanente, 14 esperienze guidate, cinque guide e tre mostre consecutive. Nel collaudo ha generato 124 sessioni future, 6 passate e 181 prenotazioni. Le date dipendono dal giorno del primo caricamento. Il comando riusa le tipologie tematiche del dataset precedente, preserva i record esistenti e salta i caricamenti successivi.
-- Per verificare il dataset, controlla il calendario per modalità, il registro per formula e stato e il conteggio giornaliero delle audioguide. Usa la demo su una copia dedicata, con un volume Compose separato se mantieni anche dati di lavoro.
+- Nel catalogo esplora le tre sezioni oppure scegli un giorno per vedere disponibilità e tariffe in ordine cronologico. Le visite guidate hanno un carosello con frecce, indicatori, tastiera e scorrimento touch.
+- In **Panoramica**, seleziona il periodo delle sessioni, la tipologia o la categoria. Nel registro **Prenotazioni**, cerca un referente per nome o email. I pacchetti sono conteggiati una volta per persone e importo.
+- In **Programmazione**, controlla prima l’anteprima di date, orari e conflitti, poi conferma. In **Orari del museo**, imposta i sette giorni e controlla le sessioni già programmate da verificare.
+- La configurazione iniziale prevede lunedì chiuso, martedì–venerdì 09:30–18:00 e fine settimana 10:00–19:00. La homepage legge gli orari salvati e il modulo informazioni registra i messaggi nel gestionale. Usa dati fittizi.
+- `seed-demo` crea il museo dimostrativo o aggiunge le richieste di esempio a un database demo precedente. Non servono reset del volume. Le nuove sessioni demo rispettano gli orari configurati. Un calendario personalizzato molto ristretto può impedire il caricamento iniziale, che viene annullato per intero. Il dataset già caricato resta disponibile.
 
 ## Test e materiale per la relazione
 
@@ -69,4 +71,4 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
     python tests/collaudo_browser.py --screenshot docs/screenshot
 
-Il collaudo genera nuovi record fittizi. Gli screenshot di [homepage](docs/screenshot/homepage.png), [catalogo per giorno](docs/screenshot/catalogo.png), [prenotazione combinata](docs/screenshot/prenotazione.png), [pianificazione](docs/screenshot/pianificazione.png) e [login](docs/screenshot/login.png) sono ripresi da Chromium. Il diario tecnico, i diagrammi, il contratto API e i risultati del collaudo sono in [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md).
+Il collaudo genera nuovi record fittizi. Le catture sono in [docs/screenshot](docs/screenshot), comprese [esperienze](docs/screenshot/esperienze.png), [catalogo per giorno](docs/screenshot/catalogo.png), [dashboard](docs/screenshot/dashboard.png), [programmazione](docs/screenshot/pianificazione.png) e [orari e contatti](docs/screenshot/orari-contatti.png). Le API, i diagrammi e i risultati del collaudo sono in [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md).
