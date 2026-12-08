@@ -127,3 +127,47 @@ def test_migrazione_schema_sessioni_preserva_programmazione_e_importi_ignoti(tmp
     client = app.test_client()
     assert client.get("/api/esperienze/21/date").json == []
     assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200
+
+
+def test_migrazione_servizi_preserva_le_tabelle_e_i_codici(tmp_path):
+    from pathlib import Path
+
+    percorso = tmp_path / "servizi.sqlite3"
+    schema = Path(__file__).with_name("dati") / "schema_417d5c0.sql"
+    with closing(sqlite3.connect(percorso)) as connessione, connessione:
+        connessione.executescript(schema.read_text())
+        connessione.execute("""
+            INSERT INTO visite (id,titolo,descrizione,categoria,durata_minuti,capienza_predefinita,modalita)
+            VALUES (5,'Collezione','Carte','Storia',75,40,'autonoma')
+        """)
+        connessione.execute("""
+            INSERT INTO programmazioni
+            (id,visita_id,data_iniziale,data_finale,frequenza,giorni_settimana,fasce_orarie,capienza,durata_minuti)
+            VALUES (4,5,'2099-12-20','2099-12-20','singola','[]','["10:00"]',40,75)
+        """)
+        connessione.execute("""
+            INSERT INTO sessioni (id,visita_id,programmazione_id,inizio_utc,capienza,durata_minuti)
+            VALUES (6,5,4,'2099-12-20 09:00:00.000000',40,75)
+        """)
+        connessione.execute("INSERT INTO amministratori VALUES (9, 'titolare', 'hash-preesistente')")
+        connessione.execute("""
+            INSERT INTO prenotazioni
+            (id,sessione_id,nome,email,posti,codice_hash,creata_il,formula,audioguide,prezzo_persona_cent,
+             prezzo_audioguida_cent,totale_cent)
+            VALUES (2,6,'Ada','ada@example.org',1,?,'2026-12-01 10:00','museo_autonomo',1,1200,200,1400)
+        """, (hashlib.sha256(CODICE.encode()).hexdigest(),))
+        tabelle = ["amministratori", "visite", "sessioni", "prenotazioni", "programmazioni"]
+        contenuti = [connessione.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle]
+    app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
+    runner = app.test_cli_runner()
+    assert "migrate-db" in runner.invoke(args=["init-db"]).output
+    esito = runner.invoke(args=["migrate-db"])
+    assert esito.exit_code == 0, (esito.output, esito.exception)
+    assert "già aggiornato" in runner.invoke(args=["migrate-db"]).output
+    backup, = tmp_path.glob("servizi.backup-*.sqlite3")
+    for database in [percorso, backup]:
+        with closing(sqlite3.connect(database)) as connessione:
+            assert [connessione.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle] == contenuti
+    client = app.test_client()
+    assert client.get("/api/orari").json[0]["aperto"] is False
+    assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200

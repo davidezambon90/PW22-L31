@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import joinedload
 
@@ -61,7 +61,7 @@ def intero_positivo(valore, campo):
     return valore
 
 
-def _email_normalizzata(dati):
+def email_normalizzata(dati):
     valore = testo_obbligatorio(dati, "email", 254)
     if not FORMATO_EMAIL.fullmatch(valore):
         raise ErroreApplicativo(400, "dati_non_validi", "Inserisci un indirizzo email valido.")
@@ -265,7 +265,7 @@ def prenota(dati):
     if "sessione_id" in dati and "visita_id" in dati:
         raise ErroreApplicativo(400, "dati_non_validi", "Invia un solo identificativo della sessione.")
     nome = testo_obbligatorio(dati, "nome", 120)
-    email = _email_normalizzata(dati)
+    email = email_normalizzata(dati)
     codice = secrets.token_urlsafe(16)
 
     try:
@@ -295,7 +295,7 @@ def annulla(dati):
     codice = testo_obbligatorio(dati, "codice", 22)
     if not FORMATO_CODICE.fullmatch(codice):
         raise ErroreApplicativo(400, "dati_non_validi", "Il codice deve avere 22 caratteri validi.")
-    email = _email_normalizzata(dati)
+    email = email_normalizzata(dati)
 
     with transazione_scrittura():
         query = (
@@ -360,10 +360,13 @@ def _campi_appuntamento_legacy(dati, *, parziale):
 
 def crea_appuntamento_legacy(dati):
     """Salva un appuntamento futuro e restituisce la sua disponibilità iniziale."""
+    from .orari import verifica_apertura
+
     valori = _campi_appuntamento_legacy(dati, parziale=False)
     with transazione_scrittura():
         if valori["inizio_utc"] <= ora_utc():
             raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
+        verifica_apertura(valori["inizio_utc"], 75, "autonoma")
         tipo = Visita(
             titolo=valori["titolo"], descrizione=valori["descrizione"],
             capienza_predefinita=valori["capienza"],
@@ -376,12 +379,17 @@ def crea_appuntamento_legacy(dati):
 
 def modifica_appuntamento_legacy(visita_id, dati):
     """Controlla lo stato e i posti già occupati prima di aggiornare la visita."""
+    from .orari import verifica_apertura
+
     valori = _campi_appuntamento_legacy(dati, parziale=True)
     with transazione_scrittura():
         visita, occupati = sessione_con_disponibilita(visita_id)
         if visita.visita.modalita != "autonoma":
             raise ErroreApplicativo(409, "sessione_specializzata", "Modifica questa sessione dal calendario del gestionale.")
         verifica_modifica_sessione(visita, occupati, valori)
+        inizio = valori.get("inizio_utc", visita.inizio_utc)
+        if inizio != visita.inizio_utc:
+            verifica_apertura(inizio, visita.durata_minuti, visita.visita.modalita)
         campi_comuni = valori.keys() & {"titolo", "descrizione"}
         if campi_comuni:
             totale = db.session.scalar(select(func.count()).where(Sessione.visita_id == visita.visita_id))
@@ -417,25 +425,70 @@ def elenco_prenotazioni(sessione_id):
     return [rappresenta_prenotazione(prenotazione) for prenotazione in db.session.scalars(query)]
 
 
-def indicatori_dashboard():
-    """Conta ogni partecipante e importo una sola volta, anche nei pacchetti."""
+def _sessioni_panorama(periodo, da, a, modalita, categoria):
+    from .pianificazione import limiti_giorno
+
     adesso = ora_utc()
-    sessioni_future = select(Sessione.id).where(Sessione.inizio_utc > adesso)
+    oggi = data_locale(adesso)
+    query = select(Sessione.id, Sessione.inizio_utc, Sessione.capienza).join(Visita)
+    intervalli = {"oggi": 1, "7": 7, "30": 30}
+    if periodo in intervalli:
+        ultimo = oggi + timedelta(days=intervalli[periodo] - 1)
+        da, a = oggi.isoformat(), ultimo.isoformat()
+    elif periodo == "personalizzato":
+        inizio, fine = leggi_data(da), leggi_data(a)
+        if fine < inizio:
+            raise ErroreApplicativo(400, "periodo_non_valido", "La data finale deve seguire quella iniziale.")
+    elif periodo == "futuro":
+        return _filtra_tipo(query.where(Sessione.inizio_utc > adesso), modalita, categoria)
+    else:
+        raise ErroreApplicativo(400, "periodo_non_valido", "Scegli un periodo della panoramica.")
+    query = query.where(Sessione.inizio_utc >= limiti_giorno(da)[0], Sessione.inizio_utc < limiti_giorno(a)[1])
+    return _filtra_tipo(query, modalita, categoria)
+
+
+def _filtra_tipo(query, modalita, categoria):
+    if modalita:
+        if modalita not in {"autonoma", "guidata", "mostra"}:
+            raise ErroreApplicativo(400, "modalita_non_valida", "Scegli una modalità del museo.")
+        query = query.where(Visita.modalita == modalita)
+    if categoria:
+        query = query.where(Visita.categoria == categoria)
+    return query
+
+
+def indicatori_dashboard(periodo="futuro", da=None, a=None, modalita="", categoria=""):
+    """Conta ordini e importi una volta e attribuisce i posti a ogni accesso selezionato."""
+    selezione = _sessioni_panorama(periodo, da, a, modalita, categoria).subquery()
+    # La lettura SQLite mantiene la stessa fotografia per indicatori e conteggi per fascia.
+    db.session.connection().exec_driver_sql("BEGIN")
+    id_sessioni = select(selezione.c.id)
+    primaria = Prenotazione.sessione_id.in_(id_sessioni)
+    secondaria = Prenotazione.sessione_mostra_id.in_(id_sessioni)
     query = select(
         func.count(), func.coalesce(func.sum(Prenotazione.posti), 0),
-        func.coalesce(func.sum(Prenotazione.totale_cent), 0), func.coalesce(func.sum(Prenotazione.audioguide), 0),
-    ).where(Prenotazione.sessione_id.in_(sessioni_future), Prenotazione.annullata_il.is_(None))
+        func.coalesce(func.sum(Prenotazione.totale_cent), 0),
+        func.coalesce(func.sum(case((primaria, Prenotazione.audioguide), else_=0)), 0),
+    ).where(or_(primaria, secondaria), Prenotazione.annullata_il.is_(None))
     prenotazioni, partecipanti, totale, audioguide = db.session.execute(query).one()
+    attive = select(func.count()).where(
+        prenotazioni_della_sessione(Sessione.id), Prenotazione.annullata_il.is_(None),
+    ).correlate(Sessione).scalar_subquery()
     righe = db.session.execute(
-        select(Sessione.capienza, posti_attivi_sessione()).where(Sessione.inizio_utc > adesso)
+        select(Sessione.inizio_utc, Sessione.capienza, posti_attivi_sessione(), attive).where(Sessione.id.in_(id_sessioni))
     ).all()
-    capienza = sum(riga[0] for riga in righe)
-    accessi = sum(riga[1] for riga in righe)
+    capienza = sum(riga[1] for riga in righe)
+    accessi = sum(riga[2] for riga in righe)
+    fasce = {}
+    for istante, _, _, conteggio in righe:
+        ora = istante.replace(tzinfo=UTC).astimezone(FUSO_MUSEO).strftime("%H:%M")
+        fasce[ora] = fasce.get(ora, 0) + conteggio
     return {
         "visite_future": len(righe), "prenotazioni_attive": prenotazioni,
-        "posti_prenotati": partecipanti, "posti_totali": capienza,
+        "posti_prenotati": partecipanti, "posti_totali": capienza, "posti_disponibili": capienza - accessi,
         "tasso_occupazione": round(accessi / capienza * 100, 1) if capienza else None,
         "totale_previsto_cent": totale, "audioguide": audioguide,
+        "per_fascia": [{"ora": ora, "prenotazioni": fasce[ora]} for ora in sorted(fasce) if fasce[ora]],
     }
 
 

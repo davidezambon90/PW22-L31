@@ -12,11 +12,13 @@ from sqlalchemy import URL, event
 
 from .migrazione import migra_db, schema_precedente
 from .modelli import db
+from .orari import inizializza_orari
 
 
 def _abilita_chiavi_esterne(connessione, _record):
     """SQLite richiede l'attivazione delle chiavi esterne su ogni connessione."""
     connessione.execute("PRAGMA foreign_keys = ON").close()
+    connessione.create_function("casefold", 1, str.casefold, deterministic=True)
 
 
 def create_app(config=None):
@@ -76,4 +78,5 @@ def inizializza_db():
         if schema_precedente(connessione):
             raise click.ClickException("Schema precedente rilevato. Esegui prima migrate-db.")
         db.metadata.create_all(connessione)
+        inizializza_orari(connessione)
     click.echo("Schema SQLite inizializzato.")

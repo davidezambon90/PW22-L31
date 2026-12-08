@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from . import servizi
+from . import orari, servizi
 from .modelli import Guida, MostraTemporanea, Sessione, Visita, db
 from .servizi import ErroreApplicativo, data_locale, intero_positivo, leggi_data, testo_obbligatorio
 
@@ -121,8 +121,10 @@ def verifica_programmabile(visita, capienza, durata, guida_id):
         raise ErroreApplicativo(400, "guida_non_prevista", "L’accesso selezionato non richiede una guida.")
 
 
-def verifica_orario(visita, inizio, durata, guida_id, sessione_id=None):
+def verifica_orario(visita, inizio, durata, guida_id, sessione_id=None, *, verifica_apertura=True):
     """Controlla sala e occupazione della guida durante la transazione di scrittura."""
+    if verifica_apertura:
+        orari.verifica_apertura(inizio, durata, visita.modalita)
     if visita.modalita == "mostra":
         mostra = db.session.scalar(select(MostraTemporanea).where(MostraTemporanea.visita_id == visita.id))
         if mostra is None or not mostra.data_inizio <= data_locale(inizio) <= mostra.data_fine:

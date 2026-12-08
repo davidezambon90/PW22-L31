@@ -3,7 +3,7 @@
 import pytest
 
 from museodigitale import create_app
-from museodigitale.modelli import db
+from museodigitale.modelli import OrarioMuseo, db
 
 
 @pytest.fixture
@@ -17,6 +17,9 @@ def app(tmp_path):
     )
     with app.app_context():
         db.create_all()
+        # I test preesistenti isolano capienze, date e guide dagli orari di apertura.
+        db.session.add_all(OrarioMuseo(giorno=g, apertura="00:00", chiusura="23:59") for g in range(1, 8))
+        db.session.commit()
     yield app
     with app.app_context():
         db.engine.dispose()

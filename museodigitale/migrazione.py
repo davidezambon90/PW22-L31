@@ -11,7 +11,8 @@ from flask.cli import with_appcontext
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 
-from .modelli import db
+from .modelli import OrarioMuseo, RichiestaInformazioni, db
+from .orari import inizializza_orari
 
 
 def schema_precedente(connessione):
@@ -24,6 +25,8 @@ def schema_precedente(connessione):
         return "appuntamenti"
     if "modalita" not in colonne:
         return "sessioni"
+    if not all(ispettore.has_table(tabella) for tabella in ("orari_museo", "richieste_informazioni")):
+        return "servizi"
     return None
 
 
@@ -122,8 +125,12 @@ def migra_db():
             destinazione = salva_backup(percorso)
             if versione == "appuntamenti":
                 _converti_schema(connessione)
-            else:
+            elif versione == "sessioni":
                 _estendi_schema(connessione)
+            # Nello schema con i servizi bastano le due nuove tabelle, senza ricopiare le precedenti.
+            OrarioMuseo.__table__.create(connessione, checkfirst=True)
+            RichiestaInformazioni.__table__.create(connessione, checkfirst=True)
+            inizializza_orari(connessione)
     except (SQLAlchemyError, OSError, sqlite3.Error) as errore:
         nota = f" Backup disponibile in {destinazione}." if destinazione else ""
         raise click.ClickException(f"Migrazione interrotta. Il database precedente è conservato.{nota}") from errore

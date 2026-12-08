@@ -9,8 +9,8 @@ import click
 from flask.cli import with_appcontext
 from sqlalchemy import select
 
-from . import museo, pianificazione, servizi
-from .modelli import Guida, MostraTemporanea, Prenotazione, Programmazione, Sessione, Visita, db
+from . import museo, orari, pianificazione, servizi
+from .modelli import Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni, Sessione, Visita, db
 
 PREFISSO_DEMO = "atlante-demo-v2-"
 PREFISSO_PRECEDENTE = "atlante-demo-v1-"
@@ -85,6 +85,36 @@ def _tipo_guidato(indice, contenuto):
     return visita
 
 
+def _compatibile(giorno, fascia, durata, modalita):
+    try:
+        orari.verifica_apertura(_orario(giorno, fascia), durata, modalita)
+        return True
+    except servizi.ErroreApplicativo:
+        return False
+
+
+def _giorni_compatibili(inizio, giorni, fasce, durata, modalita):
+    for scarto in range(giorni):
+        giorno = inizio + timedelta(days=scarto)
+        disponibili = [fascia for fascia in fasce if _compatibile(giorno, fascia, durata, modalita)]
+        if disponibili:
+            yield giorno, disponibili
+
+
+def _demo_mensile(inizio, fascia, durata):
+    """Sceglie un giorno del mese compatibile in tre mesi consecutivi."""
+    for scarto in range(45):
+        giorno = inizio + timedelta(days=scarto)
+        if giorno.day > 28:
+            continue
+        mesi = [divmod(giorno.year * 12 + giorno.month - 1 + offset, 12) for offset in range(3)]
+        date = [giorno.replace(year=anno, month=mese + 1) for anno, mese in mesi]
+        if all(_compatibile(data, fascia, durata, "guidata") for data in date):
+            return {"frequenza": "mensile", "data_iniziale": date[0].isoformat(),
+                    "data_finale": date[-1].isoformat(), "giorno_mese": giorno.day, "fasce_orarie": [fascia]}
+    raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la ricorrenza mensile demo.")
+
+
 def _crea_calendario(oggi, giorno_storico):
     guide = [Guida(nome=nome) for nome in ("Ada Riva", "Elio Marino", "Lea Vento", "Neri Costa", "Iris Velieri")]
     collezione = Visita(
@@ -94,37 +124,46 @@ def _crea_calendario(oggi, giorno_storico):
     )
     db.session.add_all([collezione, *guide])
     db.session.flush()
-    for scarto in range(1, 13):
+    settimana = orari.settimana()
+    fasce_base = ["11:00", "14:00", "16:00"]
+    ingressi = 0
+    for scarto in range(1, 15):
         giorno = oggi + timedelta(days=scarto)
-        _programma(collezione, {"data_iniziale": giorno.isoformat(), "fasce_orarie": ["09:30", "11:00", "14:00", "16:00"]}, 40, 75)
-    for scarto in (2, 5, 9):
-        for fascia in ("09:30", "14:00"):
-            db.session.add(Sessione(visita=collezione, inizio_utc=_orario(giorno_storico - timedelta(days=scarto), fascia),
-                                   capienza=40, durata_minuti=75))
+        apertura = settimana[giorno.isoweekday()].apertura
+        fasce = sorted({fascia for fascia in [apertura, *fasce_base] if fascia and _compatibile(giorno, fascia, 75, "autonoma")})
+        if fasce:
+            _programma(collezione, {"data_iniziale": giorno.isoformat(), "fasce_orarie": fasce}, 40, 75)
+            ingressi += 1
+        if ingressi == 12:
+            break
+    for scarto in range(1, 10):
+        giorno = giorno_storico - timedelta(days=scarto)
+        apertura = settimana[giorno.isoweekday()].apertura
+        if apertura and scarto in (2, 3, 5, 6, 8, 9):
+            db.session.add(Sessione(visita=collezione, inizio_utc=_orario(giorno, apertura), capienza=40, durata_minuti=75))
 
     for indice, contenuto in enumerate(ESPERIENZE):
         visita = _tipo_guidato(indice, contenuto)
         guida = guide[indice % len(guide)]
-        fascia = ["09:45", "11:35", "13:25"][indice // len(guide)]
+        fascia = ["10:05", "11:55", "13:45"][indice // len(guide)]
         capienza = 15 + indice % 6
         durata = 50 + 10 * (indice % 4)
-        giorno = oggi + timedelta(days=1 + indice % 4)
+        inizio = oggi + timedelta(days=1 + indice % 4)
+        compatibili = list(_giorni_compatibili(inizio, 14, [fascia], durata, "guidata"))
+        if not compatibili:
+            raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono le visite guidate demo.")
+        giorno, _ = compatibili[0]
         dati = {"data_iniziale": giorno.isoformat(), "fasce_orarie": [fascia]}
         if indice < 5:
-            for scarto in (0, 4, 8):
-                _programma(visita, {**dati, "data_iniziale": (giorno + timedelta(days=scarto)).isoformat()}, capienza, durata, guida)
+            for giorno, _ in compatibili[:9:4]:
+                _programma(visita, {**dati, "data_iniziale": giorno.isoformat()}, capienza, durata, guida)
         elif indice < 10:
             _programma(visita, {
                 **dati, "frequenza": "settimanale", "data_finale": (giorno + timedelta(days=14)).isoformat(),
                 "giorni_settimana": [giorno.isoweekday()],
             }, capienza, durata, guida)
         else:
-            if giorno.day > 27:
-                giorno = (giorno + timedelta(days=8)).replace(day=2)
-            _programma(visita, {
-                **dati, "data_iniziale": giorno.isoformat(), "frequenza": "mensile",
-                "data_finale": (giorno + timedelta(days=91)).isoformat(), "giorno_mese": giorno.day,
-            }, capienza, durata, guida)
+            _programma(visita, _demo_mensile(inizio, fascia, durata), capienza, durata, guida)
 
 
 def _inizio_ciclo_demo(oggi):
@@ -152,9 +191,9 @@ def _crea_mostre(inizio_ciclo):
         )
         db.session.add(MostraTemporanea(visita=visita, data_inizio=inizio, data_fine=fine))
         db.session.flush()
-        for scarto in (0, 1, 4, 7, 11):
-            giorno = inizio + timedelta(days=scarto)
-            _programma(visita, {"data_iniziale": giorno.isoformat(), "fasce_orarie": ["11:30", "17:45"]}, 20, 60)
+        giorni = list(_giorni_compatibili(inizio, 14, ["11:30", "17:45"], 60, "mostra"))
+        for giorno, fasce in giorni[:10:2]:
+            _programma(visita, {"data_iniziale": giorno.isoformat(), "fasce_orarie": fasce}, 20, 60)
 
 
 def _inserisci_prenotazioni(sessioni, adesso, casuale):
@@ -213,16 +252,41 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
     return len(prenotazioni)
 
 
+def _richieste_demo(adesso):
+    """Completa anche i vecchi dataset senza riscrivere richieste già gestite."""
+    esempi = (
+        ("generali", "È possibile ritirare l’audioguida in biglietteria?"),
+        ("gruppi", "Vorremmo organizzare una visita per la nostra classe."),
+        ("privati", "Vorrei informazioni sulla disponibilità per un evento privato."),
+        ("altro", "Vorrei sapere come consultare il programma delle mostre."),
+    )
+    inserite = 0
+    for indice, (categoria, messaggio) in enumerate(esempi, 1):
+        codice = f"atlante-contatto-{indice}"
+        if db.session.scalar(select(RichiestaInformazioni.id).where(RichiestaInformazioni.codice_demo == codice)):
+            continue
+        ricevuta = adesso - timedelta(days=indice)
+        db.session.add(RichiestaInformazioni(
+            nome=f"Referente demo {indice}", email=f"richiesta{indice}@example.com",
+            categoria=categoria, messaggio=messaggio, creata_il=ricevuta,
+            gestita_il=ricevuta + timedelta(hours=2) if indice % 2 == 0 else None,
+            codice_demo=codice,
+        ))
+        inserite += 1
+    return inserite
+
+
 @click.command("seed-demo")
 @with_appcontext
 def carica_demo():
     """Inserisce manualmente una simulazione ripetibile, senza sovrascrivere record."""
     try:
         with servizi.transazione_scrittura():
-            if db.session.scalar(select(Visita.id).where(Visita.codice_demo == MARCATORE)) is not None:
-                click.echo("Dataset Museo Atlante già presente. Nessun dato aggiunto.")
-                return
             adesso = servizi.ora_utc()
+            aggiunte = _richieste_demo(adesso)
+            if db.session.scalar(select(Visita.id).where(Visita.codice_demo == MARCATORE)) is not None:
+                click.echo(f"Dataset Museo Atlante già presente. Richieste informazioni aggiunte: {aggiunte}.")
+                return
             oggi = servizi.data_locale(adesso)
             prima_sessione = db.session.scalar(select(db.func.coalesce(db.func.max(Sessione.id), 0)))
             inizio = _inizio_ciclo_demo(oggi)
@@ -236,4 +300,4 @@ def carica_demo():
     except servizi.ErroreApplicativo as errore:
         raise click.ClickException(str(errore)) from errore
     click.echo(f"Demo caricata: 14 visite guidate, 3 mostre, {future} sessioni future, "
-               f"{len(sessioni) - future} storiche e {totale} prenotazioni.")
+               f"{len(sessioni) - future} storiche, {totale} prenotazioni e {aggiunte} richieste informazioni.")

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, time, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload
 
-from . import museo, servizi
+from . import museo, orari, servizi
 from .modelli import Guida, Prenotazione, Programmazione, Sessione, Visita, db
 from .servizi import ErroreApplicativo, FUSO_MUSEO, data_locale, intero_positivo, leggi_data, testo_obbligatorio
 
@@ -81,7 +81,7 @@ def categorie():
     return list(db.session.scalars(query))
 
 
-def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None, modalita=""):
+def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None, modalita="", dettagli=False):
     """Filtra il catalogo prima della paginazione."""
     query = select(Visita).order_by(func.lower(Visita.titolo), Visita.id)
     if ricerca:
@@ -102,7 +102,27 @@ def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None, modalita
         query = query.where(sessioni_del_giorno.exists())
     risultato = _pagina(query, pagina, PAGINA_ESPERIENZE, _esperienza)
     risultato["categorie"] = categorie()
+    if dettagli:
+        _aggiungi_prossimi_accessi(risultato["elementi"], data)
     return risultato
+
+
+def _aggiungi_prossimi_accessi(esperienze, data):
+    """Fornisce una fascia reale per card, privilegiando quelle ancora disponibili."""
+    query = select(Sessione, servizi.posti_attivi_sessione()).options(joinedload(Sessione.visita)).where(
+        Sessione.visita_id.in_([riga["id"] for riga in esperienze]),
+        Sessione.ereditata.is_(False), Sessione.inizio_utc > servizi.ora_utc(),
+    ).order_by(Sessione.inizio_utc, Sessione.id)
+    if data:
+        inizio, fine = limiti_giorno(data)
+        query = query.where(Sessione.inizio_utc >= inizio, Sessione.inizio_utc < fine)
+    prossime = {}
+    for sessione, occupati in db.session.execute(query):
+        attuale = prossime.get(sessione.visita_id)
+        if attuale is None or (not attuale["disponibilita"] and occupati < sessione.capienza):
+            prossime[sessione.visita_id] = _sessione(sessione, occupati)
+    for esperienza in esperienze:
+        esperienza["prossima"] = prossime.get(esperienza["id"])
 
 
 def _modalita(valore):
@@ -262,7 +282,10 @@ def modifica_sessione(sessione_id, dati):
         servizi.verifica_modifica_sessione(sessione, occupati, valori)
         if occupati and valori["durata_minuti"] != sessione.durata_minuti:
             raise ErroreApplicativo(409, "visita_prenotata", "La durata di una sessione prenotata resta invariata.")
-        museo.verifica_orario(sessione.visita, inizio, valori["durata_minuti"], valori["guida_id"], sessione_id)
+        verifica_apertura = (sessione.ereditata or inizio != sessione.inizio_utc
+                             or valori["durata_minuti"] != sessione.durata_minuti)
+        museo.verifica_orario(sessione.visita, inizio, valori["durata_minuti"], valori["guida_id"],
+                              sessione_id, verifica_apertura=verifica_apertura)
         servizi.aggiorna_sessione(sessione, valori)
         sessione.ereditata = False
         return _sessione(sessione, occupati, audio_sessione(sessione_id))
@@ -353,27 +376,66 @@ def orari_programmati(valori):
     return istanti
 
 
-def materializza(regola, istanti):
-    """Crea solo gli orari futuri mancanti, conservando quelli già materializzati."""
-    adesso = servizi.ora_utc()
-    futuri = [istante for istante in istanti if istante > adesso]
+def _valida_fasce(visita, accesso, istanti):
+    """Condivide i controlli tra anteprima e generazione sotto lock."""
+    futuri = [istante for istante in istanti if istante > servizi.ora_utc()]
     esistenti = set(db.session.scalars(select(Sessione.inizio_utc).where(
-        Sessione.visita_id == regola.visita_id, Sessione.inizio_utc.in_(futuri)
+        Sessione.visita_id == visita.id, Sessione.inizio_utc.in_(futuri)
     )))
-    museo.verifica_programmabile(regola.visita, regola.capienza, regola.durata_minuti, regola.guida_id)
-    create = 0
-    for istante in futuri:
+    durata, guida_id = accesso["durata_minuti"], accesso["guida_id"]
+    nuove, problemi = [], []
+    for istante in sorted(futuri):
         if istante in esistenti:
             continue
-        museo.verifica_orario(regola.visita, istante, regola.durata_minuti, regola.guida_id)
-        db.session.add(Sessione(
-            visita_id=regola.visita_id, programmazione_id=regola.id, inizio_utc=istante,
-            capienza=regola.capienza, durata_minuti=regola.durata_minuti, guida_id=regola.guida_id,
-        ))
-        # Rende visibili anche le sessioni appena inserite al controllo della fascia successiva.
-        db.session.flush()
-        create += 1
-    return {"create": create, "gia_presenti": len(esistenti), "trascorse": len(istanti) - len(futuri)}
+        try:
+            museo.verifica_orario(visita, istante, durata, guida_id)
+            if guida_id and nuove and istante - nuove[-1] < timedelta(minutes=durata):
+                raise ErroreApplicativo(409, "guida_occupata", "Due fasce di questa regola si sovrappongono.")
+        except ErroreApplicativo as errore:
+            problemi.append((istante, errore))
+        else:
+            nuove.append(istante)
+    return nuove, len(esistenti), len(istanti) - len(futuri), problemi
+
+
+def materializza(regola, istanti):
+    """Conferma tutte le fasce del lotto oppure conserva il calendario precedente."""
+    accesso = _dati_accesso(regola.visita, {}, regola)
+    nuove, presenti, trascorse, problemi = _valida_fasce(regola.visita, accesso, istanti)
+    if problemi:
+        istante, errore = problemi[0]
+        raise ErroreApplicativo(errore.stato, errore.codice, _messaggio_fascia(istante, errore))
+    if not nuove and not presenti:
+        raise ErroreApplicativo(400, "nessuna_sessione", "Il periodo non produce sessioni future.")
+    db.session.add_all(Sessione(
+        visita_id=regola.visita_id, programmazione_id=regola.id, inizio_utc=istante, **accesso,
+    ) for istante in nuove)
+    return {"create": len(nuove), "gia_presenti": presenti, "trascorse": trascorse}
+
+
+def _messaggio_fascia(istante, errore):
+    etichetta = orari.etichetta_istante(istante)
+    return str(errore) if str(errore).startswith(etichetta) else f"{etichetta}: {errore}"
+
+
+def anteprima_programmazione(dati):
+    """Simula la regola sul calendario corrente senza scrivere nuove sessioni."""
+    regola_id = dati.pop("regola_id", None)
+    if regola_id is None:
+        esistente = None
+        visita = _carica(Visita, dati.get("visita_id"), "Visita")
+    else:
+        esistente = _carica(Programmazione, regola_id, "Programmazione")
+        visita = esistente.visita
+    accesso = _dati_accesso(visita, dati, esistente)
+    valori = valori_programmazione({**(_regola(esistente) if esistente else {}), **dati}, accesso["capienza"])
+    istanti = orari_programmati(valori)
+    nuove, presenti, trascorse, problemi = _valida_fasce(visita, accesso, istanti)
+    return {
+        "sessioni": [servizi.data_iso(istante) for istante in nuove],
+        "gia_presenti": presenti, "trascorse": trascorse,
+        "problemi": [_messaggio_fascia(istante, errore) for istante, errore in problemi],
+    }
 
 
 def salva_programmazione(dati, regola_id=None):
@@ -399,7 +461,12 @@ def salva_programmazione(dati, regola_id=None):
         regola = _carica(Programmazione, regola_id, "Programmazione")
         valori = valori_programmazione({**_regola(regola), **dati}, regola.capienza)
         valori.update(_dati_accesso(regola.visita, dati, regola))
-        orari_programmati(valori)
+        nuove, presenti, _, problemi = _valida_fasce(regola.visita, valori, orari_programmati(valori))
+        if problemi:
+            istante, errore = problemi[0]
+            raise ErroreApplicativo(errore.stato, errore.codice, _messaggio_fascia(istante, errore))
+        if not nuove and not presenti:
+            raise ErroreApplicativo(400, "nessuna_sessione", "Il periodo non produce sessioni future.")
         for campo, valore in valori.items():
             setattr(regola, campo, valore)
         return _regola(regola)
@@ -453,9 +520,15 @@ def catalogo_del_giorno(data, pagina, modalita):
     return risultato
 
 
-def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None):
+def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None, ricerca=""):
     """Filtra per data dell’accesso principale e per tutte le componenti del pacchetto."""
     query = select(Prenotazione).join(Sessione, Sessione.id == Prenotazione.sessione_id)
+    ricerca = ricerca.strip()[:254].casefold()
+    if ricerca:
+        query = query.where(
+            func.casefold(Prenotazione.nome).contains(ricerca, autoescape=True)
+            | func.casefold(Prenotazione.email).contains(ricerca, autoescape=True)
+        )
     if da:
         query = query.where(Sessione.inizio_utc >= limiti_giorno(da)[0])
     if a:

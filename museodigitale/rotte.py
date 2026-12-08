@@ -3,7 +3,7 @@
 from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, museo, pianificazione, servizi
+from . import autenticazione, informazioni, museo, orari, pianificazione, servizi
 
 pagine = Blueprint("pagine", __name__)
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -149,7 +149,10 @@ def prenotazioni_admin(visita_id):
 
 @admin.get("/dashboard")
 def dashboard():
-    return jsonify(servizi.indicatori_dashboard())
+    return jsonify(servizi.indicatori_dashboard(
+        request.args.get("periodo", "futuro"), request.args.get("da"), request.args.get("a"),
+        request.args.get("modalita", ""), request.args.get("categoria", ""),
+    ))
 
 
 def _pagina_richiesta():
@@ -160,7 +163,7 @@ def _elenco_esperienze():
     return pianificazione.elenco_esperienze(
         pagina=_pagina_richiesta(), ricerca=request.args.get("q", "").strip(),
         categoria=request.args.get("categoria", ""), data=request.args.get("data"),
-        modalita=request.args.get("modalita", ""),
+        modalita=request.args.get("modalita", ""), dettagli=request.args.get("dettagli") == "1",
     )
 
 
@@ -315,10 +318,45 @@ def prenotazioni_filtrate():
     return jsonify(pianificazione.prenotazioni_filtrate(
         pagina=_pagina_richiesta(), da=request.args.get("da"), a=request.args.get("a"),
         formula=request.args.get("formula"), sessione_id=_id_filtro("sessione_id"),
-        stato=request.args.get("stato"),
+        stato=request.args.get("stato"), ricerca=request.args.get("q", ""),
     ))
 
 
 @admin.get("/audioguide")
 def audioguide_del_giorno():
     return jsonify(pianificazione.audioguide_giorno(request.args.get("data")))
+
+
+@api.get("/orari")
+def orari_pubblici():
+    return jsonify(orari.leggi_orari())
+
+
+@api.post("/richieste-informazioni")
+def nuova_richiesta_informazioni():
+    return jsonify(informazioni.registra(corpo_json())), 201
+
+
+@admin.get("/orari")
+def orari_amministrativi():
+    return jsonify(orari.stato_amministrativo())
+
+
+@admin.put("/orari")
+def aggiorna_orari():
+    return jsonify(orari.salva_orari(corpo_json()))
+
+
+@admin.get("/richieste-informazioni")
+def richieste_amministrative():
+    return jsonify(informazioni.elenco(_pagina_richiesta(), request.args.get("categoria"), request.args.get("stato")))
+
+
+@admin.patch("/richieste-informazioni/<int:richiesta_id>")
+def gestisci_richiesta(richiesta_id):
+    return jsonify(informazioni.contrassegna(richiesta_id, corpo_json()))
+
+
+@admin.post("/programmazioni/anteprima")
+def anteprima_programmazione():
+    return jsonify(pianificazione.anteprima_programmazione(corpo_json()))

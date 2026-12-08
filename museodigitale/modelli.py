@@ -135,3 +135,40 @@ class Amministratore(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(db.String(80), unique=True)
     password_hash: Mapped[str] = mapped_column(db.String(255))
+
+
+class OrarioMuseo(db.Model):
+    """Orario locale ricorrente di un giorno della settimana, da lunedì a domenica."""
+
+    __tablename__ = "orari_museo"
+    __table_args__ = (
+        CheckConstraint("giorno BETWEEN 1 AND 7", name="giorno_iso_valido"),
+        CheckConstraint(
+            "(apertura IS NULL AND chiusura IS NULL AND ultimo_ingresso IS NULL) OR "
+            "(apertura IS NOT NULL AND chiusura IS NOT NULL AND apertura < chiusura AND "
+            "(ultimo_ingresso IS NULL OR (ultimo_ingresso >= apertura AND ultimo_ingresso < chiusura)))",
+            name="orario_museo_valido",
+        ),
+    )
+    giorno: Mapped[int] = mapped_column(primary_key=True)
+    apertura: Mapped[str | None] = mapped_column(db.String(5))
+    chiusura: Mapped[str | None] = mapped_column(db.String(5))
+    ultimo_ingresso: Mapped[str | None] = mapped_column(db.String(5))
+
+
+class RichiestaInformazioni(db.Model):
+    """Messaggio ricevuto dal modulo pubblico e consultabile dal personale."""
+
+    __tablename__ = "richieste_informazioni"
+    __table_args__ = (
+        Index("ix_richieste_email_ora", "email", "creata_il"),
+        CheckConstraint("categoria IN ('generali', 'gruppi', 'privati', 'altro')", name="categoria_richiesta_valida"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(db.String(120))
+    email: Mapped[str] = mapped_column(db.String(254))
+    categoria: Mapped[str] = mapped_column(db.String(20))
+    messaggio: Mapped[str] = mapped_column(db.String(2000))
+    creata_il: Mapped[datetime]
+    gestita_il: Mapped[datetime | None]
+    codice_demo: Mapped[str | None] = mapped_column(db.String(32), unique=True)

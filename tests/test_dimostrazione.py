@@ -4,9 +4,9 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from museodigitale import create_app, servizi
+from museodigitale import create_app, orari, servizi
 from museodigitale.dimostrazione import PREFISSO_PRECEDENTE
-from museodigitale.modelli import Guida, MostraTemporanea, Prenotazione, Programmazione, Sessione, Visita, db
+from museodigitale.modelli import Guida, MostraTemporanea, OrarioMuseo, Prenotazione, Programmazione, RichiestaInformazioni, Sessione, Visita, db
 
 
 def _fotografia(app):
@@ -22,6 +22,11 @@ def _fotografia(app):
 
 def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_fissa):
     preesistente = crea_visita(titolo="Le grandi esplorazioni oceaniche")
+    with app.app_context():
+        for valori in orari.ORARI_INIZIALI:
+            giorno = db.session.get(OrarioMuseo, valori["giorno"])
+            giorno.apertura, giorno.chiusura = valori["apertura"], valori["chiusura"]
+        db.session.commit()
     runner = app.test_cli_runner()
     prima = runner.invoke(args=["seed-demo"])
     assert prima.exit_code == 0, (prima.output, prima.exception)
@@ -41,6 +46,8 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
         assert db.session.get(Sessione, preesistente).visita.codice_demo is None
         assert db.session.scalar(select(func.count()).select_from(Visita)) == 19
         assert db.session.scalar(select(func.count()).select_from(Guida)) == 5
+        assert db.session.scalar(select(func.count()).select_from(RichiestaInformazioni)) == 4
+        assert orari.sessioni_da_verificare() == []
         mostre = list(db.session.scalars(select(MostraTemporanea).order_by(MostraTemporanea.data_inizio)))
         assert len(mostre) == 3 and all(a.data_fine < b.data_inizio for a, b in zip(mostre, mostre[1:]))
         query = select(Sessione, servizi.posti_attivi_sessione()).join(Visita).where(Visita.codice_demo.is_not(None))

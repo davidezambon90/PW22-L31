@@ -20,7 +20,8 @@ def test_inizializzazione_ripetibile(tmp_path):
     assert percorso.is_file()
     with app.app_context():
         assert set(inspect(db.engine).get_table_names()) == {
-            "amministratori", "guide", "mostre_temporanee", "prenotazioni", "programmazioni", "sessioni", "visite"
+            "amministratori", "guide", "mostre_temporanee", "orari_museo", "prenotazioni",
+            "programmazioni", "richieste_informazioni", "sessioni", "visite"
         }
         db.engine.dispose()
 
