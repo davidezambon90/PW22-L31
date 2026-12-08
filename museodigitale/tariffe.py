@@ -94,10 +94,10 @@ def voce_amministrativa(voce):
     }
 
 
-def listino():
+def listino(*, per_pagina=False):
     """Espone categorie e formule. I prezzi delle formule si riferiscono alla tariffa intera."""
     voci = voci_correnti()
-    return {
+    risultato = {
         "categorie": [
             {"id": codice, "etichetta": etichetta, "requisiti": voci[codice].descrizione,
              "prezzo_cent": voci[codice].prezzo_cent, "unita": _unita(codice),
@@ -118,6 +118,22 @@ def listino():
         ],
         "prezzo_audioguida_cent": voci["audioguida"].prezzo_cent,
     }
+    if per_pagina:
+        # La pagina separa gli ingressi dai servizi usando gli stessi importi di preventivo e API.
+        risultato["biglietti"] = [
+            *risultato["categorie"], {
+                "etichetta": "Solo mostra temporanea", "prezzo_cent": voci["solo_mostra"].prezzo_cent,
+                "unita": _unita("solo_mostra"),
+            },
+        ]
+        risultato["servizi_aggiuntivi"] = [
+            {
+                "etichetta": voci["audioguida"].descrizione, "requisiti": "Facoltativa durante la visita autonoma.",
+                "prezzo_cent": voci["audioguida"].prezzo_cent, "unita": _unita("audioguida"),
+            },
+            *risultato["supplementi"],
+        ]
+    return risultato
 
 
 def _intero(voci, formula):

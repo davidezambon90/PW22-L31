@@ -880,3 +880,11 @@ SQLite riusa le strutture esistenti. `init-db` aggiunge `bambini` in modo idempo
 - Durante il collaudo, il passaggio rapido tra le formule poteva lasciare nel DOM le fasce precedenti durante il caricamento. Il modulo le rimuove subito e conserva in memoria soltanto le scelte da ripristinare se compatibili. Il collaudo aspetta le opzioni effettivamente visibili e abilitate della nuova formula.
 - Un aggiornamento con Docker Compose su Linux ha riletto una copia SQLite prodotta da `f9fb50a`. La verifica ha conservato account e righe storiche, incluso un prezzo famiglia personalizzato a 32,50 €. Sono stati aggiunti tre esempi dopo l’aggiornamento e zero dopo il riavvio. La prima build nel Cloud ha incontrato un errore TLS del proxy verso PyPI. Per eseguire il collaudo è stato montato il certificato del proxy in una copia temporanea del Dockerfile, lasciando la configurazione del repository invariata.
 - La disponibilità del calendario è una fotografia al momento della richiesta. Il preventivo e la conferma la ricontrollano. Un calendario demo senza fasce future compatibili può mostrare meno esempi di prenotazione.
+
+### Rifinitura della testata e del listino pubblico
+
+La testata centra i collegamenti di navigazione. Prenota è l’azione principale anche nella copertina, mentre Amministrazione è all’estrema destra. Sui telefoni stretti l’accesso è rappresentato dall’icona utente con nome accessibile. [Desktop](docs/screenshot/homepage.png) · [Mobile](docs/screenshot/homepage-mobile.png)
+
+Biglietti principali, supplementi e note occupano aree distinte. La pagina prende importi e unità dal listino SQLite e mantiene gli stessi nomi delle categorie della prenotazione. Il collaudo ha modificato gli importi di audioguida e sola mostra in una copia SQLite e ha verificato la visualizzazione dei nuovi prezzi e la risposta di `GET /api/listino`. [Listino desktop](docs/screenshot/biglietti-tariffe.png) · [Listino mobile](docs/screenshot/biglietti-tariffe-mobile.png)
+
+La suite pytest ha superato 138 test. Chromium ha superato i sei viewport del collaudo completo, compresi 1920×1080, 1536×864 a scala 1,25 e 390×844. Il controllo verifica che l’accesso amministrativo resti a destra, che le unità dei supplementi siano leggibili insieme agli importi e che il listino mobile disponga le sezioni in una sola colonna.

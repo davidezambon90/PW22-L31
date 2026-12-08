@@ -96,20 +96,28 @@ small { color: var(--attenuato); }
 .marchio { display: inline-flex; align-items: center; gap: .65rem; color: var(--verde-scuro); text-decoration: none; font-family: var(--serif); font-size: 1.4rem; letter-spacing: -.035em; white-space: nowrap; }
 .marchio img { flex: none; }
 .marchio strong { font-weight: 650; }
-.nav-pubblica { display: flex; justify-content: center; gap: clamp(.65rem, 1.4vw, 1.5rem); }
+.pagina-pubblica .barra { display: grid; grid-template-columns: 1fr auto 1fr; min-height: 4.55rem; }
+.pagina-pubblica .barra > .marchio { justify-self: start; }
+.nav-pubblica { display: flex; align-items: center; justify-content: center; gap: clamp(.8rem, 2vw, 2rem); }
 .nav-pubblica a, .ritorno { color: var(--testo); font-size: .91rem; font-weight: 650; text-decoration: none; }
 .nav-pubblica a:hover, .ritorno:hover { text-decoration: underline; }
+.azioni-testata { display: flex; align-items: center; justify-content: end; gap: clamp(.6rem, 1.25vw, 1.25rem); }
+.accesso-link { display: inline-flex; align-items: center; gap: .3rem; min-height: 2.75rem; color: var(--attenuato); font-size: .8rem; text-decoration: none; }
+.accesso-link:hover { color: var(--verde-scuro); text-decoration: underline; }
 .accesso-link svg, .testa-visita svg, .link-pulsante svg, .ritorno svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.accesso-link svg { width: 1.05rem; flex: none; }
 .ritorno { display: inline-flex; align-items: center; gap: .3rem; }
 .link-pulsante svg, .ritorno svg { width: .95rem; }
-.eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(26rem, 34vw, 34rem); background: #172f28; color: var(--avorio); overflow: hidden; }
+.eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(25rem, 31vw, 32rem); background: #172f28; color: var(--avorio); overflow: hidden; }
 .eroe-foto { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: cover; object-position: center 52%; }
 .eroe::after { content: ""; z-index: -1; position: absolute; inset: 0; background: linear-gradient(90deg, #172f28 24%, #172f28ee 32%, #172f2880 55%, #172f2812 78%); }
 .eroe-corpo { padding-block: clamp(3rem, 6vw, 4.5rem); }
 .eroe .soprattitolo, .accesso-foto .soprattitolo { color: #efd39e; }
-.eroe h1 { color: #fff9ea; margin-top: .6rem; font-size: clamp(3.55rem, 7.7vw, 7.6rem); }
+.eroe h1 { color: #fff9ea; margin-top: .6rem; font-size: clamp(3.1rem, 6.7vw, 6.65rem); }
 .eroe-sottotitolo { font-family: var(--serif); font-size: clamp(1.33rem, 2.55vw, 2.15rem); color: #eee3c9; margin-top: .4rem; }
-.eroe-descrizione { max-width: 32ch; margin-block: 1.2rem 1.7rem; font-size: 1.04rem; color: #edf0e5; }
+.eroe-descrizione { max-width: 38ch; margin-block: 1rem 1.5rem; font-size: 1.04rem; color: #edf0e5; }
+.eroe-azioni { gap: .65rem 1.2rem; }
+.eroe-azioni a:not(.pulsante) { color: var(--avorio); font-size: .91rem; font-weight: 650; }
 .museo { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 7vw, 6rem); padding-block: clamp(2.6rem, 5.3vw, 4.5rem); }
 .museo h2, .titolo-sezione h2, .sezione-annulla h2 { margin-top: .55rem; }
 .museo-testo > p:not(.soprattitolo), .sezione-annulla > div > p:not(.soprattitolo) { color: var(--attenuato); max-width: 54ch; margin-block: 1rem; }
@@ -195,7 +203,7 @@ td { font-size: .89rem; }
 }
 
 @media (max-width: 920px) {
-  .barra:has(.nav-pubblica) { flex-wrap: wrap; gap: .25rem .6rem; padding-block: .35rem; }
+  .pagina-pubblica .barra { display: flex; flex-wrap: wrap; gap: .25rem .6rem; padding-block: .35rem; }
   .nav-pubblica { width: 100%; order: 2; justify-content: start; flex-wrap: wrap; gap: .2rem .9rem; }
   .nav-pubblica a { display: inline-flex; align-items: center; min-height: 2.2rem; }
   .menu-attivo .menu-pubblico[aria-expanded="false"] + .nav-pubblica { display: none; }
@@ -218,8 +226,6 @@ td { font-size: .89rem; }
   .marchio { font-size: 1.22rem; }
   .marchio img { width: 2.1rem; height: 2.1rem; }
   .nav-pubblica a { font-size: .82rem; }
-  .accesso-link { font-size: .78rem; padding-inline: .52rem; }
-  .accesso-link svg { display: none; }
   .eroe { min-height: 24rem; }
   .eroe-corpo { padding-block: 3.25rem; }
   .eroe::after { background: linear-gradient(90deg, #172f28ee, #172f289e 72%, #172f2865); }
@@ -242,6 +248,22 @@ td { font-size: .89rem; }
   tr { padding: .35rem 0; border-bottom: 1px solid var(--bordo); }
   td { display: grid; grid-template-columns: minmax(0, 5.6rem) minmax(0, 1fr); gap: .3rem; padding: .16rem 0; border: 0; }
   .etichetta-mobile { display: inline; color: var(--verde); font-weight: 700; }
+}
+@media (max-width: 540px) {
+  .pagina-pubblica .barra { min-height: 4.15rem; column-gap: .4rem; }
+  .pagina-pubblica .barra > .marchio { font-size: 1.12rem; gap: .45rem; }
+  .pagina-pubblica .barra > .marchio img { width: 1.9rem; height: 1.9rem; }
+  .azioni-testata { margin-left: auto; gap: .2rem; }
+  .azioni-testata .prenota-link { padding-inline: .6rem; }
+  .accesso-link { justify-content: center; min-width: 2.4rem; }
+  .accesso-link svg { width: 1.2rem; }
+  .accesso-link span { display: none; }
+}
+@media (max-width: 360px) {
+  .pagina-pubblica .barra > .marchio { font-size: 1rem; gap: .35rem; }
+  .pagina-pubblica .barra > .marchio img { width: 1.5rem; height: 1.5rem; }
+  .azioni-testata .prenota-link { font-size: .8rem; }
+  .accesso-link { min-width: 2rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -301,7 +323,6 @@ td { font-size: .89rem; }
 .social-demo ul { display: flex; flex-wrap: wrap; list-style: none; gap: .5rem; margin: 0; padding: 0; }
 .social-demo li { padding: .4rem; border: 1px solid #789084; border-radius: 50%; }
 .social-demo svg { width: 1.1rem; height: 1.1rem; }
-.accesso-link svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; }
 @media (max-width: 760px) { .piede { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 380px) { .piede { grid-template-columns: 1fr; } }
 .carosello-catalogo > .visita { scroll-snap-align: start; padding: 1.05rem; }
@@ -426,17 +447,22 @@ summary { cursor: pointer; }
 
 .indice-servizi { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: 1.05rem; font-size: .9rem; }
 .sezione-visitatori { padding-block: clamp(2.5rem, 4.5vw, 4rem); }
-.griglia-biglietteria { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
-.listino-pubblico { margin: .55rem 0 0; }
+.griglia-biglietteria { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.pannello-listino { padding: clamp(1rem, 2.4vw, 1.65rem); }
+.pannello-listino h3 { padding-bottom: .65rem; border-bottom: 1px solid var(--bordo); }
+/* L’importo e la sua unità condividono il margine destro in ogni pannello. */
+.listino-pubblico { margin: 0; }
 .listino-pubblico > div {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem;
-  padding-block: .6rem; border-bottom: 1px solid var(--bordo);
+  display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: start; gap: .75rem;
+  padding-block: .55rem; border-bottom: 1px solid var(--bordo);
 }
-.listino-pubblico > div:last-child { border-bottom: 0; }
+.listino-pubblico > div:last-child { border-bottom: 0; padding-bottom: 0; }
 .listino-pubblico dt { font-weight: 700; }
-.listino-pubblico small { display: block; font-weight: 400; }
-.listino-pubblico dd { margin: 0; font-weight: 750; white-space: nowrap; }
-.griglia-biglietteria .nota { margin-top: .65rem; }
+.listino-pubblico small { display: block; font-size: .81rem; font-weight: 400; line-height: 1.4; }
+.listino-pubblico dd { margin: 0; text-align: right; white-space: nowrap; }
+.listino-pubblico dd strong { font-weight: 750; color: var(--verde-scuro); font-variant-numeric: tabular-nums; }
+.note-listino { margin-top: 1rem; padding: .8rem 1rem; border-left: 2px solid var(--oro); color: var(--attenuato); font-size: .91rem; }
+.note-listino strong { color: var(--verde-scuro); }
 .consigli-visita { margin-top: 1rem; }
 .consigli-visita p { margin-block: .5rem; }
 #orari-caffe summary { font-weight: 700; color: var(--verde-scuro); }
@@ -450,8 +476,11 @@ summary { cursor: pointer; }
   .mostra-principale { grid-template-columns: 1fr; }
   .mostra-figura { min-height: 10rem; }
 }
+@media (max-width: 720px) {
+  .griglia-biglietteria { grid-template-columns: 1fr; }
+}
 @media (max-width: 640px) {
-  .griglia-biglietteria, .mostre-secondarie { grid-template-columns: 1fr; }
+  .mostre-secondarie { grid-template-columns: 1fr; }
   .menu-pubblico { padding-inline: .5rem; font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) {

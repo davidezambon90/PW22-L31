@@ -485,8 +485,17 @@ def _testata_pubblica(pagina):
         biglietti.blur()
     pagina.evaluate("scrollTo(0, 0)")
     expect(testata).not_to_have_class(compatta)
-    expect(testata.locator("#nav-pubblica a")).to_have_count(4)
-    testata.get_by_role("link", name="Prenota", exact=True).click()
+    expect(testata.locator("#nav-pubblica a")).to_have_count(3)
+    prenota = testata.get_by_role("link", name="Prenota", exact=True)
+    accesso = testata.get_by_role("link", name="Amministrazione", exact=True)
+    expect(accesso).to_have_attribute("href", "/admin")
+    barra, azione, admin = [
+        elemento.bounding_box() for elemento in (testata.locator(".barra"), prenota, accesso)
+    ]
+    assert azione["x"] + azione["width"] <= admin["x"]
+    assert abs(admin["x"] + admin["width"] - barra["x"] - barra["width"]) <= 1
+    assert abs(admin["y"] - azione["y"]) <= 1
+    prenota.click()
     expect(pagina.locator("#ricerca-giorno")).to_be_visible()
     _collegamento_pubblico(pagina, "Visite e mostre")
     expect(pagina.locator("#ricerca-giorno")).to_be_hidden()
@@ -505,6 +514,24 @@ def _servizi_visitatori(pagina, cartella=None):
     expect(pagina.locator("#titolo-biglietti")).to_be_in_viewport()
     expect(pagina.locator("#biglietti")).to_contain_text("28,00 €")
     expect(pagina.locator("#biglietti")).to_contain_text("Pagamento in loco")
+    ingressi = pagina.get_by_role("region", name="Biglietti principali")
+    supplementi = pagina.get_by_role("region", name="Supplementi", exact=True)
+    expect(ingressi.locator("dt")).to_have_count(8)
+    expect(supplementi.locator("dt")).to_have_count(4)
+    for nome, unita in (("Audioguida", "dispositivo"), ("visita guidata", "prenotazione"),
+                       ("mostra abbinata", "persona"), ("Sconto", "prenotazione")):
+        riga = supplementi.locator(".listino-pubblico > div").filter(has_text=nome)
+        expect(riga.locator("dd small")).to_have_text("per " + unita)
+    for pannello in (ingressi, supplementi):
+        bordi = pannello.locator("dd strong").evaluate_all(
+            "(importi) => importi.map((importo) => importo.getBoundingClientRect().right)"
+        )
+        assert max(bordi) - min(bordi) <= 1
+    _layout(pagina, [".griglia-biglietteria", "#titolo-ingressi", "#titolo-supplementi"])
+    if pagina.viewport_size["width"] <= 720:
+        primo, secondo = ingressi.bounding_box(), supplementi.bounding_box()
+        assert abs(primo["x"] - secondo["x"]) <= 1
+        assert primo["y"] + primo["height"] <= secondo["y"]
     _screenshot(pagina, cartella, "biglietti-tariffe", "#biglietti")
     expect(pagina.locator("#prima-di-salpare")).to_contain_text("senza flash")
     expect(pagina.locator("#servizi-museo")).to_contain_text("ATLANTE-GUEST")

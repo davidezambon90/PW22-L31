@@ -3,6 +3,16 @@
 {% macro euro(cent) -%}
   {{ '−' if cent < 0 else '' }}{{ '%d,%02d €'|format((cent|abs) // 100, (cent|abs) % 100) }}
 {%- endmacro %}
+{% macro righe_listino(voci) %}
+  <dl class="listino-pubblico">
+    {% for voce in voci %}
+    <div>
+      <dt>{{ voce.etichetta }}{% if voce.requisiti %}<small>{{ voce.requisiti }}</small>{% endif %}</dt>
+      <dd><strong>{{ euro(voce.prezzo_cent) }}</strong><small>per {{ 'pacchetto' if voce.id == 'famiglia' else voce.unita }}</small></dd>
+    </div>
+    {% endfor %}
+  </dl>
+{% endmacro %}
 {% macro contatore(codice, nome, iniziale, requisito='', massimo=10) %}
   <div class="contatore">
     <button type="button" class="bordo" data-passo="-1" aria-label="Diminuisci {{ nome }}" disabled>−</button>
@@ -22,11 +32,14 @@
     <a href="#museo">Il museo</a>
     <a href="#visite">Visite e mostre</a>
     <a href="#biglietti">Organizza la visita</a>
-    <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg> Amministrazione
-    </a>
   </nav>
-  <a class="pulsante prenota-link" id="prenota-dal-menu" href="#percorso-giorno">Prenota</a>
+  <div class="azioni-testata">
+    <a class="pulsante prenota-link" id="prenota-dal-menu" href="#percorso-giorno">Prenota</a>
+    <a class="accesso-link" href="{{ url_for('pagine.amministrazione') }}" aria-label="Amministrazione" title="Amministrazione">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>
+      <span>Amministrazione</span>
+    </a>
+  </div>
 {% endblock %}
 {% block contenuto %}
   <section class="eroe" aria-labelledby="titolo-eroe">
@@ -36,7 +49,10 @@
       <h1 id="titolo-eroe">Museo Atlante</h1>
       <p class="eroe-sottotitolo">Storie di viaggi, scienza e scoperte</p>
       <p class="eroe-descrizione">Dalle carte nautiche alle navi di domani. Esplora la storia del mare attraverso le visite del museo.</p>
-      <a class="pulsante oro" href="#visite">Esplora le visite <span aria-hidden="true">→</span></a>
+      <div class="azioni eroe-azioni">
+        <a class="pulsante oro" href="#percorso-giorno">Prenota la visita</a>
+        <a href="#visite">Esplora le visite <span aria-hidden="true">→</span></a>
+      </div>
     </div>
   </section>
 
@@ -232,7 +248,6 @@
         <p class="soprattitolo"><span></span> Biglietteria</p>
         <h2 id="titolo-biglietti">Biglietti e tariffe</h2>
       </div>
-      <p>Pagamento in loco. Le tariffe sono dimostrative e il personale verifica i requisiti alla biglietteria.</p>
     </div>
     <nav class="indice-servizi" aria-label="Organizza la visita">
       <a href="#orari-contatti">Orari e contatti</a>
@@ -241,31 +256,18 @@
       <a href="#richiedi-informazioni">Richiedi informazioni</a>
     </nav>
     <div class="griglia-biglietteria">
-      <div class="scheda pannello-admin">
-        <h3>Ingresso alla collezione</h3>
-        <dl class="listino-pubblico">
-          {% for categoria in listino.categorie %}
-          <div><dt>{{ categoria.etichetta }} <small>{{ categoria.requisiti }}</small></dt><dd>{{ euro(categoria.prezzo_cent) }} <small>per {{ categoria.unita }}</small></dd></div>
-          {% endfor %}
-        </dl>
-      </div>
-      <div class="scheda pannello-admin">
-        <h3>Visite e servizi aggiuntivi</h3>
-        <p class="nota">Tariffa intera per persona, più l’eventuale quota per prenotazione.</p>
-        <dl class="listino-pubblico">
-          {% for formula in listino.formule %}
-          <div><dt>{{ formula.etichetta }}</dt><dd>{{ euro(formula.prezzo_persona_cent) }} per persona{% if formula.quota_prenotazione_cent %}<small>+ {{ euro(formula.quota_prenotazione_cent) }} per prenotazione</small>{% endif %}</dd></div>
-          {% endfor %}
-          <div><dt>Audioguida fisica <small>Facoltativa durante la visita autonoma. Prezzo per dispositivo.</small></dt><dd>{{ euro(listino.prezzo_audioguida_cent) }}</dd></div>
-        </dl>
-        <p class="nota">Le agevolazioni si applicano all’ingresso al museo. I supplementi dipendono dalla formula scelta.</p>
-        <dl class="listino-pubblico">
-          {% for riga in listino.supplementi %}
-          <div><dt>{{ riga.etichetta }}</dt><dd>{{ '+' if riga.prezzo_cent > 0 else '' }}{{ euro(riga.prezzo_cent) }} <small>per {{ riga.unita }}</small></dd></div>
-          {% endfor %}
-        </dl>
-      </div>
+      <section class="scheda pannello-listino" aria-labelledby="titolo-ingressi">
+        <h3 id="titolo-ingressi">Biglietti principali</h3>
+        {{ righe_listino(listino.biglietti) }}
+      </section>
+      <section class="scheda pannello-listino" aria-labelledby="titolo-supplementi">
+        <h3 id="titolo-supplementi">Supplementi</h3>
+        {{ righe_listino(listino.servizi_aggiuntivi) }}
+      </section>
     </div>
+    <aside class="note-listino" aria-label="Note sulle tariffe">
+      <p><strong>Pagamento in loco.</strong> Le agevolazioni si applicano all’ingresso al museo e sono verificate in biglietteria. I supplementi dipendono dalla formula scelta.</p>
+    </aside>
   </section>
 
   <section class="fascia-catalogo" id="prima-di-salpare" aria-labelledby="titolo-salpare">
