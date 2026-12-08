@@ -174,11 +174,22 @@ def esperienze_pubbliche():
 
 @api.get("/esperienze/<int:visita_id>/date")
 def date_pubbliche(visita_id):
+    if request.args.get("prenotabili") == "1":
+        return jsonify(pianificazione.date_prenotabili(visita_id, *_filtri_prenotabili()))
     return jsonify(pianificazione.date_sessioni(visita_id))
 
 
 @api.get("/esperienze/<int:visita_id>/sessioni")
 def sessioni_pubbliche(visita_id):
+    if request.args.get("prenotabili") == "1":
+        return jsonify(pianificazione.sessioni_prenotabili(
+            visita_id, *_filtri_prenotabili(), request.args.get("data"), _pagina_richiesta()
+        ))
+    mostra_id = request.args.get("mostra_id")
+    if mostra_id:
+        return jsonify(pianificazione.sessioni_per_mostra(
+            visita_id, pianificazione.id_query(mostra_id), request.args.get("data"), _pagina_richiesta()
+        ))
     return jsonify(pianificazione.elenco_sessioni(
         pagina=_pagina_richiesta(), visita_id=visita_id, data=request.args.get("data"), pubbliche=True
     ))
@@ -250,6 +261,10 @@ def genera_programmazione(regola_id):
 def _id_filtro(campo):
     valore = request.args.get(campo)
     return pianificazione.id_query(valore) if valore else None
+
+
+def _filtri_prenotabili():
+    return request.args.get("formula"), _id_filtro("mostra_id"), _id_filtro("sessione_mostra_id")
 
 
 @api.get("/listino")

@@ -13,7 +13,10 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import joinedload, selectinload
 
 from .modelli import MostraTemporanea, Prenotazione, RigaTariffaria, Sessione, Visita, db
-from .tariffe import CATEGORIE, FAMIGLIA, FORMULA_BASE, FORMULE, importi, riferimento_preventivo, voce_amministrativa, voci_correnti
+from .tariffe import (
+    CATEGORIE, FORMULA_BASE, FORMULE, TARIFFE_GRATUITE, importi, persone_totali,
+    riferimento_preventivo, voce_amministrativa, voci_correnti,
+)
 
 FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
@@ -122,7 +125,7 @@ def aggiorna_prezzo(codice, dati):
         raise ErroreApplicativo(400, "importo_non_valido", "Indica un importo valido in centesimi interi.")
     if (codice == "sconto_pacchetto" and prezzo > 0) or (codice != "sconto_pacchetto" and prezzo < 0):
         raise ErroreApplicativo(400, "importo_non_valido", "Lo sconto deve essere pari a zero o negativo. Gli altri importi sono non negativi.")
-    if codice == "gratuito" and prezzo != 0:
+    if codice in TARIFFE_GRATUITE and prezzo != 0:
         raise ErroreApplicativo(400, "importo_non_valido", "La tariffa gratuita deve restare pari a zero.")
 
     with transazione_scrittura():
@@ -210,6 +213,36 @@ def _verifica_accesso(sessione, occupati, posti):
         raise ErroreApplicativo(409, "posti_insufficienti", "I posti richiesti non sono più disponibili.")
 
 
+
+def verifica_accesso_prenotabile(sessione, occupati, posti):
+    """Applica disponibilità e orari correnti alla singola fascia."""
+    from .orari import verifica_apertura
+
+    _verifica_accesso(sessione, occupati, posti)
+    verifica_apertura(sessione.inizio_utc, sessione.durata_minuti, sessione.visita.modalita)
+
+
+def verifica_abbinamento(museo, mostra):
+    """Applica la relazione temporale e gli orari correnti a entrambi gli accessi."""
+    from .orari import verifica_apertura
+
+    if not abbinabili(museo, mostra):
+        raise ErroreApplicativo(409, "fasce_incompatibili", "Scegli una fascia della mostra compatibile nello stesso giorno.")
+    for accesso in (museo, mostra):
+        verifica_apertura(accesso.inizio_utc, accesso.durata_minuti, accesso.visita.modalita)
+
+
+def coppia_prenotabile(museo, mostra, occupati_museo, occupati_mostra):
+    """Il catalogo usa gli stessi controlli della conferma per un posto minimo."""
+    try:
+        verifica_abbinamento(museo, mostra)
+        _verifica_accesso(museo, occupati_museo, 1)
+        _verifica_accesso(mostra, occupati_mostra, 1)
+    except ErroreApplicativo:
+        return False
+    return True
+
+
 def dettaglio_accesso(sessione):
     """Identifica l’accesso nel riepilogo pubblico e nel gestionale."""
     return {
@@ -229,7 +262,7 @@ def _partecipanti(dati):
         if (not isinstance(quantita, dict) or quantita.keys() - CATEGORIE.keys()
                 or any(type(q) is not int or not 0 <= q <= 10 for q in quantita.values())):
             raise ErroreApplicativo(400, "tariffe_non_valide", "Indica quantità intere per le categorie previste.")
-        posti = sum(quantita.values())
+        posti = persone_totali(quantita)
         if "posti" in dati and (type(dati["posti"]) is not int or dati["posti"] != posti):
             raise ErroreApplicativo(400, "tariffe_non_valide", "Il totale dei posti deve coincidere con le quantità.")
     if not 1 <= posti <= 10:
@@ -244,24 +277,25 @@ def _calcola_prenotazione(dati, sessione_id):
     formula = dati.get("formula", FORMULA_BASE[modalita])
     if not isinstance(formula, str) or formula not in FORMULE or FORMULE[formula][1] != modalita:
         raise ErroreApplicativo(400, "formula_non_valida", "La formula non corrisponde alla sessione.")
-    famiglia = dati.get("famiglia", False)
-    if type(famiglia) is not bool:
-        raise ErroreApplicativo(400, "tariffe_non_valide", "Scegli se applicare il biglietto famiglia.")
-    if famiglia and (modalita == "mostra" or any(quantita.get(c, 0) < FAMIGLIA[c] for c in ("intero", "junior"))):
-        raise ErroreApplicativo(400, "famiglia_non_valida", "Il biglietto famiglia richiede almeno due interi e due junior al museo.")
+    if dati.get("famiglia", False) is not False:
+        raise ErroreApplicativo(400, "tariffe_non_valide", "Seleziona Famiglia 2+2 nelle quantità dei biglietti.")
+    accompagnamento = dati.get("accompagnamento", False)
+    if type(accompagnamento) is not bool:
+        raise ErroreApplicativo(400, "dati_non_validi", "Conferma la presenza di un accompagnatore adulto.")
+    if (quantita.get("bambini") or quantita.get("junior")) and not (quantita.get("famiglia") or accompagnamento):
+        raise ErroreApplicativo(400, "accompagnamento_richiesto", "Conferma la presenza di un adulto per bambini e junior.")
     if modalita == "mostra" and quantita.get("intero", 0) != posti:
         raise ErroreApplicativo(400, "tariffe_non_valide", "L’ingresso alla sola mostra ha una tariffa unica.")
     audioguide = dati.get("audioguide", 0)
     if type(audioguide) is not int or not 0 <= audioguide <= posti or (audioguide and modalita != "autonoma"):
         raise ErroreApplicativo(400, "audioguide_non_valide", "Scegli da zero a un dispositivo per persona, solo per la visita autonoma.")
-    _verifica_accesso(principale, occupati, posti)
+    verifica_accesso_prenotabile(principale, occupati, posti)
     accessi = [dettaglio_accesso(principale)]
     mostra_id = dati.get("sessione_mostra_id")
     if FORMULE[formula][2]:
         mostra_id = intero_positivo(mostra_id, "sessione_mostra_id")
         mostra, occupati_mostra = sessione_con_disponibilita(mostra_id)
-        if not abbinabili(principale, mostra):
-            raise ErroreApplicativo(409, "fasce_incompatibili", "Scegli una fascia della mostra compatibile nello stesso giorno.")
+        verifica_abbinamento(principale, mostra)
         _verifica_accesso(mostra, occupati_mostra, posti)
         accessi.append(dettaglio_accesso(mostra))
     elif mostra_id is not None:
@@ -269,7 +303,7 @@ def _calcola_prenotazione(dati, sessione_id):
 
     riepilogo = {
         "formula": formula, "etichetta_formula": FORMULE[formula][0], "posti": posti,
-        "audioguide": audioguide, "accessi": accessi, **importi(voci_correnti(), formula, posti, audioguide, quantita, famiglia),
+        "audioguide": audioguide, "accessi": accessi, **importi(voci_correnti(), formula, posti, audioguide, quantita),
     }
     riepilogo["riferimento_preventivo"] = riferimento_preventivo(riepilogo["dettaglio_tariffe"])
     return riepilogo, mostra_id

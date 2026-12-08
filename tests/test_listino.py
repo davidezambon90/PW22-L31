@@ -24,7 +24,7 @@ def test_listino_persistente_e_protetto(app, client, admin_client):
     assert anonimo.patch(f"{API}/intero", json={"prezzo_cent": 1400}).status_code == 401
     assert client.patch(f"{API}/intero", json={"prezzo_cent": 1400}).status_code == 403
     attesi = {
-        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "gratuito": 0, "famiglia": 2800,
+        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "bambini": 0, "gratuito": 0, "famiglia": 2800,
         "solo_mostra": 1000, "guida": 600, "mostra_abbinata": 700, "sconto_pacchetto": -100, "audioguida": 200,
     }
     assert {v["codice"]: v["prezzo_cent"] for v in client.get(API).json} == attesi
@@ -37,7 +37,7 @@ def test_listino_persistente_e_protetto(app, client, admin_client):
 @pytest.mark.parametrize(("codice", "prezzo", "atteso"), [
     ("intero", -1, 400), ("intero", True, 400), ("intero", 10.5, 400), ("intero", "100", 400),
     ("intero", 2**63, 400), ("sconto_pacchetto", 1, 400), ("sconto_pacchetto", -1301, 400),
-    ("gratuito", 1, 400), ("inesistente", 100, 404),
+    ("gratuito", 1, 400), ("bambini", 1, 400), ("inesistente", 100, 404),
 ])
 def test_validazione_listino(admin_client, codice, prezzo, atteso):
     assert modifica(admin_client, codice, prezzo).status_code == atteso
@@ -81,8 +81,8 @@ def test_famiglia_e_gruppo_misto_con_nuovi_importi(admin_client, crea_visita):
     for codice, prezzo in (("famiglia", 3150), ("intero", 1400), ("studente", 800), ("audioguida", 250)):
         assert modifica(admin_client, codice, prezzo).status_code == 200
     dati = {
-        "sessione_id": crea_visita(capienza=10), "famiglia": True, "audioguide": 1,
-        "quantita_tariffe": {"intero": 3, "junior": 2, "studente": 1, "gratuito": 1},
+        "sessione_id": crea_visita(capienza=10), "audioguide": 1,
+        "quantita_tariffe": {"famiglia": 1, "intero": 1, "studente": 1, "gratuito": 1},
     }
     esito = client.post("/api/preventivo", json=dati)
     assert esito.status_code == 200

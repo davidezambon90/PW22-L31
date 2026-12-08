@@ -134,8 +134,8 @@ def test_mostre_periodi_inclusivi(admin_client, ora_fissa):
 
 @pytest.mark.parametrize(("modo", "formula", "audio", "totale"), [
     ("autonoma", "museo_autonomo", 0, 2400), ("autonoma", "museo_autonomo", 2, 2800),
-    ("guidata", "museo_guidato", 0, 3600), ("mostra", "solo_mostra", 0, 2000),
-    ("autonoma", "autonomo_mostra", 2, 4200), ("guidata", "guidato_mostra", 0, 4800),
+    ("guidata", "museo_guidato", 0, 3000), ("mostra", "solo_mostra", 0, 2000),
+    ("autonoma", "autonomo_mostra", 2, 4200), ("guidata", "guidato_mostra", 0, 4300),
 ])
 def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, totale):
     dati = dati_prenota(accessi[modo]["id"], formula=formula, audioguide=audio)
@@ -173,7 +173,7 @@ def test_atomicita_concorrenza_e_annullamento(app, client, accessi):
     museo, esposta = accessi["autonoma"], accessi["mostra"]
     dati = dati_prenota(
         museo["id"], formula="autonomo_mostra", sessione_mostra_id=esposta["id"], posti=4,
-        quantita_tariffe={"intero": 2, "junior": 2}, famiglia=True,
+        quantita_tariffe={"famiglia": 1},
     )
     partenza = Barrier(2)
 
@@ -232,31 +232,31 @@ def test_catalogo_indica_pacchetto_solo_se_la_mostra_e_accessibile(client, acces
 def test_listino_pubblico(client):
     dati = client.get("/api/listino").json
     assert {r["id"]: r["prezzo_cent"] for r in dati["categorie"]} == {
-        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "gratuito": 0,
+        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "bambini": 0, "gratuito": 0, "famiglia": 2800,
     }
-    assert dati["famiglia"]["prezzo_cent"] == 2800
+    assert next(r for r in dati["categorie"] if r["id"] == "famiglia")["persone"] == 4
 
 
 def test_gratuita_supplementi_e_posti(client, accessi):
     dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra", sessione_mostra_id=accessi["mostra"]["id"],
                        posti=4, quantita_tariffe={"gratuito": 4})
     esito = client.post("/api/prenotazioni", json=dati)
-    assert esito.status_code == 201 and esito.json["totale_cent"] == 4800
+    assert esito.status_code == 201 and esito.json["totale_cent"] == 3300
     assert [r["prezzo_unitario_cent"] for r in esito.json["dettaglio_tariffe"]] == [0, 600, 700, -100]
     assert client.post("/api/prenotazioni", json=dati).json["errore"]["codice"] == "posti_insufficienti"
 
 
-def test_famiglia_unica_e_tariffe_aggiuntive(client, accessi):
+def test_due_famiglie_e_tariffe_aggiuntive(client, accessi):
     dati = {
         "sessione_id": accessi["autonoma"]["id"],
-        "quantita_tariffe": {"intero": 4, "junior": 4, "studente": 1, "over65": 1},
-        "famiglia": True, "audioguide": 3,
+        "quantita_tariffe": {"famiglia": 2, "studente": 1, "over65": 1},
+        "audioguide": 3,
     }
     esito = client.post("/api/preventivo", json=dati)
-    assert esito.status_code == 200 and esito.json["posti"] == 10 and esito.json["totale_cent"] == 8200
+    assert esito.status_code == 200 and esito.json["posti"] == 10 and esito.json["totale_cent"] == 7800
     righe = {r["codice"]: r for r in esito.json["dettaglio_tariffe"]}
-    assert righe["famiglia"]["quantita"] == 1
-    assert righe["intero"]["quantita"] == righe["junior"]["quantita"] == 2
+    assert righe["famiglia"]["quantita"] == 2
+    assert not ({"intero", "junior"} & righe.keys())
     assert esito.json["prezzo_persona_cent"] is None
 
 
@@ -265,8 +265,10 @@ def test_famiglia_unica_e_tariffe_aggiuntive(client, accessi):
     {"quantita_tariffe": {"studente": 1.5}}, {"quantita_tariffe": {"inesistente": 2}},
     {"quantita_tariffe": {"intero": 2}, "posti": 3},
     {"quantita_tariffe": {"junior": 6, "intero": 5}}, {"quantita_tariffe": {}},
-    {"quantita_tariffe": {"intero": 2, "junior": 1}, "famiglia": True},
     {"quantita_tariffe": {"intero": 2, "junior": 2}, "famiglia": 2},
+    {"quantita_tariffe": {"intero": 2, "junior": 2}, "famiglia": True, "accompagnamento": True},
+    {"quantita_tariffe": {"famiglia": 3}},
+    {"quantita_tariffe": {"famiglia": 1}, "posti": 1},
 ])
 def test_composizioni_non_valide(client, accessi, campi):
     dati = {"sessione_id": accessi["autonoma"]["id"], **campi}
@@ -304,12 +306,131 @@ def test_pacchetto_aggiornato_stesso_totale_richiede_riconferma(admin_client, ac
     prima = client.post("/api/preventivo", json=dati).json
     assert client.patch("/api/admin/tariffe/guida", json={"prezzo_cent": 700}, headers=headers).status_code == 200
     nuovo = client.post("/api/preventivo", json=dati).json
-    assert nuovo["totale_cent"] == 5000
+    assert nuovo["totale_cent"] == 4400
     assert client.patch("/api/admin/tariffe/sconto_pacchetto", json={"prezzo_cent": -200}, headers=headers).status_code == 200
     dati["totale_cent"] = prima["totale_cent"]
     dati["riferimento_preventivo"] = prima["riferimento_preventivo"]
     assert client.post("/api/prenotazioni", json=dati).status_code == 409
     altro = client.post("/api/preventivo", json=dati).json
-    assert altro["totale_cent"] == prima["totale_cent"] == 4800
+    assert altro["totale_cent"] == prima["totale_cent"] == 4300
     dati["riferimento_preventivo"] = altro["riferimento_preventivo"]
     assert client.post("/api/prenotazioni", json=dati).status_code == 201
+
+
+@pytest.mark.parametrize(("famiglie", "interi", "junior", "posti", "totale"), [
+    (1, 0, 0, 4, 2800), (2, 0, 0, 8, 5600), (1, 1, 0, 5, 4000),
+    (2, 1, 0, 9, 6800), (2, 2, 0, 10, 8000), (0, 2, 2, 4, 3200),
+    (0, 4, 4, 8, 6400),
+])
+def test_famiglia_selezionata_e_biglietti_individuali(client, accessi, famiglie, interi, junior, posti, totale):
+    dati = {"sessione_id": accessi["autonoma"]["id"], "accompagnamento": True,
+            "quantita_tariffe": {"famiglia": famiglie, "intero": interi, "junior": junior}}
+    esito = client.post("/api/preventivo", json=dati)
+    assert esito.status_code == 200 and esito.json["totale_cent"] == totale and esito.json["posti"] == posti
+    righe = {r["codice"]: r["quantita"] for r in esito.json["dettaglio_tariffe"]}
+    assert righe.get("famiglia", 0) == famiglie and righe.get("junior", 0) == junior
+
+
+@pytest.mark.parametrize("prezzo", [3200, 3500])
+def test_famiglia_ordinata_anche_se_non_conveniente(admin_client, accessi, prezzo):
+    client, headers = admin_client
+    assert client.patch("/api/admin/tariffe/famiglia", json={"prezzo_cent": prezzo}, headers=headers).status_code == 200
+    dati = {"sessione_id": accessi["autonoma"]["id"], "quantita_tariffe": {"famiglia": 2}}
+    esito = client.post("/api/preventivo", json=dati)
+    assert esito.json["totale_cent"] == prezzo * 2
+    assert esito.json["dettaglio_tariffe"][0]["codice"] == "famiglia"
+
+
+@pytest.mark.parametrize("categoria", ["bambini", "junior"])
+def test_minori_accompagnati(client, accessi, categoria):
+    dati = {"sessione_id": accessi["autonoma"]["id"], "quantita_tariffe": {categoria: 1, "gratuito": 1}}
+    assert client.post("/api/preventivo", json=dati).json["errore"]["codice"] == "accompagnamento_richiesto"
+    assert client.post("/api/preventivo", json={**dati, "accompagnamento": "sì"}).status_code == 400
+    esito = client.post("/api/preventivo", json={**dati, "accompagnamento": True})
+    assert esito.json["posti"] == 2
+    assert esito.json["totale_cent"] == (400 if categoria == "junior" else 0)
+    dati["quantita_tariffe"]["famiglia"] = 1
+    assert client.post("/api/preventivo", json=dati).json["posti"] == 6
+
+
+def test_famiglia_non_entra_con_tre_posti_o_in_sola_mostra(client, crea_visita, accessi):
+    dati = {"sessione_id": crea_visita(capienza=3), "quantita_tariffe": {"famiglia": 1}}
+    assert client.post("/api/preventivo", json=dati).json["errore"]["codice"] == "posti_insufficienti"
+    dati["sessione_id"] = accessi["mostra"]["id"]
+    assert client.post("/api/preventivo", json=dati).status_code == 400
+
+
+@pytest.mark.parametrize(("posti", "totale"), [(1, 1800), (2, 3000), (4, 5400), (10, 12600)])
+def test_guida_una_volta(client, accessi, posti, totale):
+    dati = {"sessione_id": accessi["guidata"]["id"], "posti": posti}
+    esito = client.post("/api/preventivo", json=dati).json
+    assert esito["totale_cent"] == totale
+    assert next(r for r in esito["dettaglio_tariffe"] if r["codice"] == "guida")["quantita"] == 1
+
+
+def test_abbinamenti_inversi_e_mostra_senza_fascia(client, accessi):
+    for nome, esposta in [("mostra", {"autonoma", "guidata"}), ("anticipata", {"autonoma"})]:
+        url = f"/api/sessioni/{accessi[nome]['id']}/abbinamenti"
+        assert {s["modalita"] for s in client.get(url).json} == esposta
+    guida = accessi["guidata"]
+    dati = {"data": GIORNO, "mostra_id": accessi["mostra"]["visita_id"]}
+    risposta = client.get(f"/api/esperienze/{guida['visita_id']}/sessioni", query_string=dati)
+    assert [s["id"] for s in risposta.json["elementi"]] == [guida["id"]]
+    client.post("/api/prenotazioni", json=dati_prenota(accessi["mostra"]["id"], posti=4))
+    assert client.get(f"/api/sessioni/{accessi['mostra']['id']}/abbinamenti").json == []
+    assert client.get(f"/api/esperienze/{guida['visita_id']}/sessioni", query_string=dati).json["elementi"] == []
+
+
+def test_abbinamento_incompatibile_dopo_cambio_apertura(admin_client, accessi):
+    client, headers = admin_client
+    orari = client.get("/api/admin/orari").json["giorni"]
+    martedi = next(g for g in orari if g["giorno"] == 2)
+    martedi.update(apertura="12:00")
+    aggiornati = [{k: g[k] for k in ("giorno", "aperto", "apertura", "chiusura", "ultimo_ingresso")} for g in orari]
+    assert client.put("/api/admin/orari", json={"giorni": aggiornati}, headers=headers).status_code == 200
+    assert client.get(f"/api/sessioni/{accessi['mostra']['id']}/abbinamenti").json == []
+    dati = dati_prenota(accessi["autonoma"]["id"], formula="autonomo_mostra", sessione_mostra_id=accessi["mostra"]["id"])
+    assert client.post("/api/prenotazioni", json=dati).json["errore"]["codice"] == "fuori_orario"
+
+
+def test_calendario_esaurimento_e_abbinamento(client, accessi):
+    guida = accessi["guidata"]
+    base = f"/api/esperienze/{guida['visita_id']}"
+    filtri = {"prenotabili": 1, "formula": "guidato_mostra"}
+    date = base + "/date"
+    assert client.get(date, query_string=filtri).json == [GIORNO]
+    assert client.get(date, query_string={**filtri, "sessione_mostra_id": accessi["anticipata"]["id"]}).json == []
+    assert client.post("/api/prenotazioni", json=dati_prenota(accessi["mostra"]["id"], posti=4)).status_code == 201
+    assert client.get(date, query_string=filtri).json == []
+    assert client.get(base + "/sessioni", query_string={**filtri, "data": GIORNO}).json["elementi"] == []
+    assert client.get(date, query_string={"prenotabili": 1}).json == [GIORNO]
+    mostra = f"/api/esperienze/{accessi['mostra']['visita_id']}/date"
+    assert client.get(mostra, query_string={"prenotabili": 1}).json == [GIORNO]
+
+
+def test_calendario_esclude_giorno_chiuso(app, client, accessi):
+    from museodigitale.modelli import OrarioMuseo
+
+    with app.app_context():
+        chiusura = db.session.get(OrarioMuseo, 2)
+        chiusura.apertura = chiusura.chiusura = None
+        db.session.commit()
+    base = f"/api/esperienze/{accessi['autonoma']['visita_id']}"
+    assert client.get(base + "/date").json == [GIORNO]
+    assert client.get(base + "/date?prenotabili=1").json == []
+    assert client.get(base + "/sessioni?prenotabili=1&data=" + GIORNO).json["elementi"] == []
+
+
+def test_calendario_usa_giorno_di_roma_ed_esclude_passate(app, client, ora_fissa):
+    from museodigitale.modelli import Visita
+
+    with app.app_context():
+        visita = Visita(titolo="Visita serale", descrizione="Sessione dopo la mezzanotte locale")
+        passata = Sessione(visita=visita, inizio_utc=ora_fissa - timedelta(hours=1), capienza=2)
+        futura = Sessione(visita=visita, inizio_utc=ora_fissa + timedelta(hours=12, minutes=10), capienza=2)
+        db.session.add_all([passata, futura])
+        db.session.commit()
+        base = f"/api/esperienze/{visita.id}"
+        futura_id = futura.id
+    assert client.get(base + "/date?prenotabili=1").json == ["2035-06-02"]
+    assert [s["id"] for s in client.get(base + "/sessioni?prenotabili=1&data=2035-06-02").json["elementi"]] == [futura_id]

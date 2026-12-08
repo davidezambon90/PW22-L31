@@ -18,7 +18,7 @@ export function collegaTariffe(scrivi, gestisciErrore) {
     ultimoPulsante = pulsante;
     form.hidden = !voce;
     el("titolo-editor-tariffa").textContent = voce ? "Modifica " + voce.etichetta : "Modifica tariffa";
-    el("descrizione-tariffa").textContent = voce ? voce.descrizione : "Scegli una voce dall’elenco.";
+    el("descrizione-tariffa").textContent = voce ? voce.descrizione + " · Per " + voce.unita : "Scegli una voce dall’elenco.";
     mostraEsito(esito, "");
     if (!voce) return;
     const sconto = voce.codice === "sconto_pacchetto";
@@ -37,8 +37,8 @@ export function collegaTariffe(scrivi, gestisciErrore) {
         const pulsante = riga.querySelector("button");
         riga.querySelector("h3").textContent = voce.etichetta;
         riga.querySelector("p").textContent = voce.descrizione;
-        riga.querySelector(".importo-voce").textContent = euro(voce.prezzo_cent);
-        pulsante.hidden = voce.codice === "gratuito";
+        riga.querySelector(".importo-voce").textContent = euro(voce.prezzo_cent) + " / " + voce.unita;
+        pulsante.hidden = ["bambini", "gratuito"].includes(voce.codice);
         pulsante.addEventListener("click", () => {
           if (!salvataggio) imposta(voce, pulsante);
         });

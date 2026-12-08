@@ -214,25 +214,28 @@ def _completa_mostre(oggi, adesso):
 def _tariffe_demo(posti, modalita, indice):
     """Alterna biglietti singoli, famiglie e gruppi misti senza dati di idoneità personali."""
     if modalita == "mostra":
-        return {"intero": posti}, False
+        return {"intero": posti}
+    if posti >= 8:
+        return {"famiglia": 2, "studente": posti - 8}
     if posti >= 4 and indice % 4 == 0:
-        return {"intero": 2, "junior": 2, "studente": posti - 4}, True
+        return {"famiglia": 1, "studente": posti - 4}
     if posti >= 3 and indice % 2:
-        return {"intero": posti - 3, "over65": 1, "junior": 1, "gratuito": 1}, False
+        minore = "bambini" if indice % 4 == 1 else "junior"
+        return {"intero": posti - 3, "over65": 1, minore: 1, "gratuito": 1}
     categoria = ("gratuito", "studente", "over65")[indice % 3]
-    return {categoria: posti}, False
+    return {categoria: posti}
 
 
-def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra=None, annullata=False, prefisso=""):
+def _prenotazione_demo(sessione, posti, numero, adesso, casuale, voci, *, mostra=None, annullata=False, prefisso="", gratuito=False):
     modalita = sessione.visita.modalita
     formula = servizi.FORMULA_BASE[modalita]
     if mostra:
         formula = "autonomo_mostra" if modalita == "autonoma" else "guidato_mostra"
-    audio = casuale.randint(0, posti) if modalita == "autonoma" else 0
+    audio = casuale.randint(0, posti) if modalita == "autonoma" and not gratuito else 0
     riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
     codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
-    quantita, famiglia = _tariffe_demo(posti, modalita, numero)
-    riepilogo = tariffe.importi(voci, formula, posti, audio, quantita, famiglia)
+    quantita = {"gratuito": posti} if gratuito else _tariffe_demo(posti, modalita, numero)
+    riepilogo = tariffe.importi(voci, formula, posti, audio, quantita)
     righe = servizi.righe_da_riepilogo(riepilogo)
     del riepilogo["dettaglio_tariffe"]
     return Prenotazione(
@@ -274,7 +277,10 @@ def _aggiunte_biglietteria(collezione, adesso):
 def _inserisci_prenotazioni(sessioni, adesso, casuale):
     """Distribuisce gruppi, pacchetti e annullamenti rispettando entrambe le capienze."""
     voci = tariffe.voci_correnti()
-    occupati = defaultdict(int)
+    ids = [sessione.id for sessione in sessioni]
+    occupati = defaultdict(int, db.session.execute(
+        select(Sessione.id, servizi.posti_attivi_sessione()).where(Sessione.id.in_(ids))
+    ).all())
     prenotazioni = []
     mostre = [s for s in sessioni if s.visita.modalita == "mostra"]
     abbinate = {"autonoma": 0, "guidata": 0}
@@ -282,9 +288,9 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
     def residui(sessione):
         return sessione.capienza - occupati[sessione.id]
 
-    def aggiungi(sessione, posti, *, mostra=None, annullata=False):
+    def aggiungi(sessione, posti, *, mostra=None, annullata=False, gratuito=False):
         prenotazioni.append(_prenotazione_demo(
-            sessione, posti, len(prenotazioni) + 1, adesso, casuale, voci, mostra=mostra, annullata=annullata,
+            sessione, posti, len(prenotazioni) + 1, adesso, casuale, voci, mostra=mostra, annullata=annullata, gratuito=gratuito,
         ))
         if not annullata:
             occupati[sessione.id] += posti
@@ -293,11 +299,11 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
 
     for sessione in sessioni:
         modalita = sessione.visita.modalita
-        if sessione.inizio_utc <= adesso or modalita not in abbinate or abbinate[modalita] >= 10:
+        if sessione.inizio_utc <= adesso or modalita not in abbinate or abbinate[modalita] >= 10 or residui(sessione) <= 0:
             continue
         mostra = next((s for s in mostre if residui(s) >= 3 and servizi.abbinabili(sessione, s)), None)
         if mostra:
-            aggiungi(sessione, min(5, residui(mostra)), mostra=mostra)
+            aggiungi(sessione, min(5, residui(mostra), residui(sessione)), mostra=mostra)
             abbinate[modalita] += 1
 
     for indice, sessione in enumerate(sessioni):
@@ -312,8 +318,46 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
         if indice % 7 == 3:
             aggiungi(sessione, 2, annullata=True)
 
+    # Un ingresso gratuito senza audioguida è sempre riconoscibile nelle prove.
+    libera = next((s for s in sessioni if s.visita.modalita == "autonoma"
+                   and s.inizio_utc > adesso and residui(s) > 0), None)
+    if libera:
+        aggiungi(libera, 1, gratuito=True)
     db.session.add_all(prenotazioni)
     return len(prenotazioni)
+
+
+def _esempi_combinati_demo(adesso):
+    """Completa anche un dataset esistente prima che scadano le fasce compatibili."""
+    query = select(Sessione, servizi.posti_attivi_sessione()).join(Visita).where(
+        Visita.codice_demo.is_not(None), Sessione.ereditata.is_(False), Sessione.inizio_utc > adesso,
+    ).order_by(Sessione.inizio_utc, Sessione.id)
+    righe = list(db.session.execute(query))
+    occupati = {s.id: n for s, n in righe}
+    mostre = [s for s, _ in righe if s.visita.modalita == "mostra"]
+    voci = tariffe.voci_correnti()
+    totale = 0
+    for indice, (modalita, posti) in enumerate((("autonoma", 9), ("guidata", 8)), start=1):
+        if db.session.scalar(select(Prenotazione.id).where(
+            Prenotazione.email == f"visitatore-combinati-{indice:03d}@example.com",
+        ).limit(1)) is not None:
+            continue
+        coppia = next((
+            (museo, mostra) for museo, _ in righe if museo.visita.modalita == modalita
+            and museo.capienza - occupati[museo.id] >= posti
+            for mostra in mostre if mostra.capienza - occupati[mostra.id] >= posti
+            and servizi.coppia_prenotabile(museo, mostra, occupati[museo.id], occupati[mostra.id])
+        ), None)
+        if coppia:
+            museo, mostra = coppia
+            db.session.add(_prenotazione_demo(
+                museo, posti, indice, adesso, Random(SEME + 10 + indice), voci,
+                mostra=mostra, prefisso="-combinati-",
+            ))
+            occupati[museo.id] += posti
+            occupati[mostra.id] += posti
+            totale += 1
+    return totale
 
 
 def _richieste_demo(adesso):
@@ -352,7 +396,9 @@ def carica_demo():
             collezione = db.session.scalar(select(Visita).where(Visita.codice_demo == MARCATORE))
             if collezione is not None:
                 if db.session.scalar(select(Visita.id).where(Visita.codice_demo == ARCHIVIO_DEMO)) is not None:
-                    click.echo(f"Dataset Museo Atlante già presente. Richieste informazioni aggiunte: {aggiunte}.")
+                    totale = _esempi_combinati_demo(adesso)
+                    click.echo(f"Dataset Museo Atlante già presente. Esempi combinati aggiunti: {totale}. "
+                               f"Richieste informazioni aggiunte: {aggiunte}.")
                     return
                 _completa_mostre(oggi, adesso)
                 totale = _aggiunte_biglietteria(collezione, adesso)
@@ -366,7 +412,9 @@ def carica_demo():
             sessioni = list(db.session.scalars(
                 select(Sessione).where(Sessione.id > prima_sessione).order_by(Sessione.inizio_utc, Sessione.id)
             ))
-            totale = _inserisci_prenotazioni(sessioni, adesso, Random(SEME))
+            totale = _esempi_combinati_demo(adesso)
+            db.session.flush()
+            totale += _inserisci_prenotazioni(sessioni, adesso, Random(SEME))
             future = sum(sessione.inizio_utc > adesso for sessione in sessioni)
     except servizi.ErroreApplicativo as errore:
         raise click.ClickException(str(errore)) from errore

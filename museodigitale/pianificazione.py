@@ -1,5 +1,6 @@
 """Catalogo delle esperienze, sessioni e regole ricorrenti del museo."""
 
+from collections import defaultdict
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import func, select
@@ -192,6 +193,72 @@ def date_sessioni(visita_id):
         Sessione.visita_id == visita_id, Sessione.inizio_utc > servizi.ora_utc(), Sessione.ereditata.is_(False)
     )
     return sorted({data_locale(istante).isoformat() for istante in db.session.scalars(query)})
+
+
+
+def _accessi_prenotabili(query, data):
+    """Filtra la capienza nel database e verifica periodo e orari con le regole del museo."""
+    occupati = servizi.posti_attivi_sessione()
+    query = query.where(
+        Sessione.inizio_utc > servizi.ora_utc(), Sessione.ereditata.is_(False),
+        occupati < Sessione.capienza,
+    )
+    if data:
+        inizio, fine = limiti_giorno(data)
+        query = query.where(Sessione.inizio_utc >= inizio, Sessione.inizio_utc < fine)
+    query = query.order_by(Sessione.inizio_utc, Sessione.id)
+    risultati = []
+    for sessione, riservati in db.session.execute(query):
+        try:
+            servizi.verifica_accesso_prenotabile(sessione, riservati, 1)
+        except ErroreApplicativo:
+            continue
+        risultati.append((sessione, riservati))
+    return risultati
+
+
+def _fasce_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id, data=None):
+    """Restituisce le fasce valide, raggruppando le eventuali mostre per giorno a Roma."""
+    visita = _carica(Visita, visita_id, "Visita")
+    formula = formula or servizi.FORMULA_BASE[visita.modalita]
+    if formula not in servizi.FORMULE or servizi.FORMULE[formula][1] != visita.modalita:
+        raise ErroreApplicativo(400, "formula_non_valida", "La formula non corrisponde all’esperienza.")
+    query = select(Sessione, servizi.posti_attivi_sessione()).join(Visita).options(joinedload(Sessione.visita))
+    principali = _accessi_prenotabili(query.where(Sessione.visita_id == visita_id), data)
+    if not servizi.FORMULE[formula][2]:
+        return principali
+
+    fissata = _carica(Sessione, sessione_mostra_id, "Sessione") if sessione_mostra_id else None
+    if fissata:
+        mostra_id = fissata.visita_id
+    mostre = query.where(Visita.modalita == "mostra")
+    if mostra_id:
+        mostre = mostre.where(Sessione.visita_id == mostra_id)
+    secondo_accesso = defaultdict(list)
+    for mostra, _ in _accessi_prenotabili(mostre, data):
+        giorno = data_locale(mostra.inizio_utc)
+        if not fissata or giorno != data_locale(fissata.inizio_utc) or mostra.id == fissata.id:
+            secondo_accesso[giorno].append(mostra)
+    return [(accesso, occupati) for accesso, occupati in principali if any(
+        servizi.abbinabili(accesso, mostra) for mostra in secondo_accesso[data_locale(accesso.inizio_utc)]
+    )]
+
+
+def date_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id):
+    """Fornisce in una sola risposta tutti i giorni da abilitare nel calendario."""
+    return sorted({
+        data_locale(sessione.inizio_utc).isoformat()
+        for sessione, _ in _fasce_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id)
+    })
+
+
+def sessioni_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id, data, pagina):
+    """Mostra le sole fasce valide per il giorno selezionato, con la paginazione esistente."""
+    fasce = _fasce_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id, data)
+    inizio = (pagina - 1) * PAGINA_SESSIONI
+    fine = inizio + PAGINA_SESSIONI
+    return {"elementi": [_sessione(*riga) for riga in fasce[inizio:fine]],
+            "pagina": pagina, "ha_altre": len(fasce) > fine}
 
 
 def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future",
@@ -480,12 +547,12 @@ def rigenera_programmazione(regola_id):
         return materializza(regola, orari_programmati(valori))
 
 
-def _mostre_del_giorno(data):
+def _accessi_del_giorno(data, *modalita):
     inizio, fine = limiti_giorno(data)
     query = (
         select(Sessione, servizi.posti_attivi_sessione())
         .join(Visita).options(joinedload(Sessione.visita))
-        .where(Visita.modalita == "mostra", Sessione.inizio_utc >= inizio,
+        .where(Visita.modalita.in_(modalita), Sessione.inizio_utc >= inizio,
                Sessione.inizio_utc < fine, Sessione.ereditata.is_(False))
         .order_by(Sessione.inizio_utc, Sessione.id)
     )
@@ -493,18 +560,42 @@ def _mostre_del_giorno(data):
 
 
 def abbinamenti(sessione_id):
-    """Elenca gli ingressi alla mostra compatibili con la sessione del museo."""
-    primaria = _carica(Sessione, sessione_id, "Sessione")
-    if primaria.ereditata or primaria.inizio_utc <= servizi.ora_utc():
-        return []
-    righe = _mostre_del_giorno(data_locale(primaria.inizio_utc).isoformat())
-    return [_sessione(mostra, occupati) for mostra, occupati in righe if servizi.abbinabili(primaria, mostra)]
+    """Dal museo cerca le mostre successive, da una mostra gli accessi precedenti."""
+    origine, occupati_origine = servizi.sessione_con_disponibilita(sessione_id)
+    inverso = origine.visita.modalita == "mostra"
+    modalita = ("autonoma", "guidata") if inverso else ("mostra",)
+    righe = _accessi_del_giorno(data_locale(origine.inizio_utc).isoformat(), *modalita)
+    compatibili = []
+    for candidata, occupati in righe:
+        coppia = (candidata, origine, occupati, occupati_origine) if inverso else (
+            origine, candidata, occupati_origine, occupati,
+        )
+        if servizi.coppia_prenotabile(*coppia):
+            compatibili.append(_sessione(candidata, occupati))
+    return compatibili
+
+
+def sessioni_per_mostra(visita_id, mostra_id, data, pagina):
+    """Filtra le fasce del museo per la mostra scelta senza fissare il secondo orario."""
+    visita = _carica(Visita, visita_id, "Visita")
+    esposizione = _carica(Visita, mostra_id, "Mostra")
+    if visita.modalita == "mostra" or esposizione.modalita != "mostra":
+        raise ErroreApplicativo(400, "formula_non_valida", "Scegli una visita al museo e una mostra.")
+    mostre = [(s, occupati) for s, occupati in _accessi_del_giorno(data, "mostra") if s.visita_id == mostra_id]
+    compatibili = [
+        (s, occupati) for s, occupati in _accessi_del_giorno(data, visita.modalita)
+        if s.visita_id == visita_id and any(servizi.coppia_prenotabile(s, m, occupati, om) for m, om in mostre)
+    ]
+    inizio = (pagina - 1) * PAGINA_SESSIONI
+    fine = inizio + PAGINA_SESSIONI
+    return {"elementi": [_sessione(*riga) for riga in compatibili[inizio:fine]],
+            "pagina": pagina, "ha_altre": len(compatibili) > fine}
 
 
 def catalogo_del_giorno(data, pagina, modalita):
     """Espone le tariffe applicabili agli orari del giorno senza aprire una card."""
     risultato = elenco_sessioni(pagina=pagina, data=data, modalita=modalita, pubbliche=True)
-    mostre_libere = [mostra for mostra, occupati in _mostre_del_giorno(data) if occupati < mostra.capienza]
+    mostre = _accessi_del_giorno(data, "mostra")
     identificativi = [riga["id"] for riga in risultato["elementi"]]
     accessi = db.session.scalars(
         select(Sessione).options(joinedload(Sessione.visita)).where(Sessione.id.in_(identificativi))
@@ -512,7 +603,10 @@ def catalogo_del_giorno(data, pagina, modalita):
     per_id = {sessione.id: sessione for sessione in accessi}
     for dati in risultato["elementi"]:
         accesso = per_id[dati["id"]]
-        abbinabile = dati["disponibilita"] > 0 and any(servizi.abbinabili(accesso, mostra) for mostra in mostre_libere)
+        abbinabile = dati["disponibilita"] > 0 and any(
+            servizi.coppia_prenotabile(accesso, mostra, accesso.capienza - dati["disponibilita"], occupati)
+            for mostra, occupati in mostre
+        )
         dati["formule_applicabili"] = [
             codice for codice, (_, tipo, combinata, _) in servizi.FORMULE.items()
             if tipo == accesso.visita.modalita and (abbinabile or not combinata)

@@ -52,8 +52,11 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
         assert {museo.stato_mostra(m, servizi.data_locale(ora_fissa)) for m in mostre} == {"archivio", "in_corso", "prossima"}
         ordini = list(db.session.scalars(select(Prenotazione)))
         codici = {r.codice for ordine in ordini for r in ordine.righe_tariffarie}
-        assert {"famiglia", "gratuito", "over65", "studente", "junior", "audioguida", "guida", "mostra_abbinata"} <= codici
+        assert {"famiglia", "bambini", "gratuito", "over65", "studente", "junior", "audioguida", "guida", "mostra_abbinata"} <= codici
         assert any(p.formula == "museo_autonomo" and p.totale_cent == 0 for p in ordini)
+        esempi = [p for p in ordini if "-combinati-" in p.email]
+        assert {p.formula for p in esempi} == {"autonomo_mostra", "guidato_mostra"}
+        assert all(any(r.codice == "famiglia" and r.quantita == 2 for r in p.righe_tariffarie) for p in esempi)
         for ordine in ordini:
             assert ordine.totale_cent == sum(r.quantita * r.prezzo_unitario_cent for r in ordine.righe_tariffarie)
         query = select(Sessione, servizi.posti_attivi_sessione()).join(Visita).where(Visita.codice_demo.is_not(None))
@@ -128,5 +131,5 @@ def test_aggiornamento_demo_inserisce_nuovi_esempi_e_conserva_ordine(app, ora_fi
         originale = db.session.get(Prenotazione, identificativo)
         assert originale.totale_cent == 1950 and originale.codice_hash == "a" * 64 and not originale.righe_tariffarie
         aggiunte = db.session.scalars(select(Prenotazione).where(Prenotazione.id != identificativo)).all()
-        assert {ordine.posti for ordine in aggiunte} == {1, 6, 10}
+        assert {ordine.posti for ordine in aggiunte} == {1, 6, 9, 10}
         assert {r.codice for ordine in aggiunte for r in ordine.righe_tariffarie} >= {"famiglia", "gratuito"}
