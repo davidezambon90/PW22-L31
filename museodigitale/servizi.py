@@ -10,23 +10,15 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
-from .modelli import Prenotazione, Sessione, Visita, db
+from .modelli import MostraTemporanea, Prenotazione, RigaTariffaria, Sessione, Visita, db
+from .tariffe import CATEGORIE, FAMIGLIA, FORMULA_BASE, FORMULE, importi, listino
 
 FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
 FORMATO_EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 FORMATO_CODICE = re.compile(r"[A-Za-z0-9_-]{22}")
-PREZZO_AUDIOGUIDA = 200
-FORMULE = {
-    "museo_autonomo": ("Museo – visita autonoma", "autonoma", False, 1200),
-    "museo_guidato": ("Museo – visita guidata", "guidata", False, 1800),
-    "solo_mostra": ("Solo mostra temporanea", "mostra", False, 1000),
-    "autonomo_mostra": ("Museo autonomo + mostra temporanea", "autonoma", True, 1900),
-    "guidato_mostra": ("Museo guidato + mostra temporanea", "guidata", True, 2400),
-}
-FORMULA_BASE = {"autonoma": "museo_autonomo", "guidata": "museo_guidato", "mostra": "solo_mostra"}
 MESSAGGIO_PAGAMENTO = (
     "Prenotazione confermata. Il pagamento verrà effettuato direttamente "
     "alla biglietteria del museo il giorno della visita."
@@ -170,28 +162,6 @@ def hash_codice(codice):
     return hashlib.sha256(codice.encode("ascii")).hexdigest()
 
 
-def listino():
-    """Espone il listino centrale al catalogo e al modulo di prenotazione."""
-    return {
-        "formule": [
-            {"id": codice, "etichetta": etichetta, "modalita": modalita,
-             "combinata": combinata, "prezzo_persona_cent": prezzo, "audioguide": modalita == "autonoma"}
-            for codice, (etichetta, modalita, combinata, prezzo) in FORMULE.items()
-        ],
-        "prezzo_audioguida_cent": PREZZO_AUDIOGUIDA,
-    }
-
-
-def importi(formula, posti, audioguide):
-    """Calcola gli importi in centesimi da conservare alla conferma."""
-    prezzo_persona = FORMULE[formula][3]
-    return {
-        "prezzo_persona_cent": prezzo_persona,
-        "prezzo_audioguida_cent": PREZZO_AUDIOGUIDA if FORMULE[formula][1] == "autonoma" else 0,
-        "totale_cent": prezzo_persona * posti + PREZZO_AUDIOGUIDA * audioguide,
-    }
-
-
 def abbinabili(museo, mostra):
     """L’accesso alla mostra segue il percorso museale nello stesso giorno di Roma."""
     if museo.visita.modalita not in {"autonoma", "guidata"} or mostra.visita.modalita != "mostra":
@@ -207,6 +177,11 @@ def _verifica_accesso(sessione, occupati, posti):
         raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
     if sessione.ereditata:
         raise ErroreApplicativo(409, "sessione_storica", "Questa sessione appartiene allo storico.")
+    if sessione.visita.modalita == "mostra":
+        periodo = db.session.scalar(select(MostraTemporanea).where(MostraTemporanea.visita_id == sessione.visita_id))
+        giorno = data_locale(sessione.inizio_utc)
+        if periodo is None or not periodo.data_inizio <= giorno <= periodo.data_fine:
+            raise ErroreApplicativo(409, "mostra_non_prenotabile", "La fascia è fuori dal periodo della mostra.")
     if posti > sessione.capienza - occupati:
         raise ErroreApplicativo(409, "posti_insufficienti", "I posti richiesti non sono più disponibili.")
 
@@ -220,15 +195,38 @@ def dettaglio_accesso(sessione):
     }
 
 
-def _calcola_prenotazione(dati, sessione_id):
-    posti = intero_positivo(dati.get("posti"), "posti")
-    if posti > 10:
+def _partecipanti(dati):
+    """Deriva i posti dalle categorie. I client precedenti possono inviare il solo totale."""
+    if "quantita_tariffe" not in dati:
+        posti = intero_positivo(dati.get("posti"), "posti")
+        quantita = {"intero": posti}
+    else:
+        quantita = dati["quantita_tariffe"]
+        if (not isinstance(quantita, dict) or quantita.keys() - CATEGORIE.keys()
+                or any(type(q) is not int or not 0 <= q <= 10 for q in quantita.values())):
+            raise ErroreApplicativo(400, "tariffe_non_valide", "Indica quantità intere per le categorie previste.")
+        posti = sum(quantita.values())
+        if "posti" in dati and (type(dati["posti"]) is not int or dati["posti"] != posti):
+            raise ErroreApplicativo(400, "tariffe_non_valide", "Il totale dei posti deve coincidere con le quantità.")
+    if not 1 <= posti <= 10:
         raise ErroreApplicativo(400, "dati_non_validi", "Una prenotazione comprende da 1 a 10 persone.")
+    return posti, quantita
+
+
+def _calcola_prenotazione(dati, sessione_id):
+    posti, quantita = _partecipanti(dati)
     principale, occupati = sessione_con_disponibilita(sessione_id)
     modalita = principale.visita.modalita
     formula = dati.get("formula", FORMULA_BASE[modalita])
     if not isinstance(formula, str) or formula not in FORMULE or FORMULE[formula][1] != modalita:
         raise ErroreApplicativo(400, "formula_non_valida", "La formula non corrisponde alla sessione.")
+    famiglia = dati.get("famiglia", False)
+    if type(famiglia) is not bool:
+        raise ErroreApplicativo(400, "tariffe_non_valide", "Scegli se applicare il biglietto famiglia.")
+    if famiglia and (modalita == "mostra" or any(quantita.get(c, 0) < FAMIGLIA[c] for c in ("intero", "junior"))):
+        raise ErroreApplicativo(400, "famiglia_non_valida", "Il biglietto famiglia richiede almeno due interi e due junior al museo.")
+    if modalita == "mostra" and quantita.get("intero", 0) != posti:
+        raise ErroreApplicativo(400, "tariffe_non_valide", "L’ingresso alla sola mostra ha una tariffa unica.")
     audioguide = dati.get("audioguide", 0)
     if type(audioguide) is not int or not 0 <= audioguide <= posti or (audioguide and modalita != "autonoma"):
         raise ErroreApplicativo(400, "audioguide_non_valide", "Scegli da zero a un dispositivo per persona, solo per la visita autonoma.")
@@ -247,7 +245,7 @@ def _calcola_prenotazione(dati, sessione_id):
 
     riepilogo = {
         "formula": formula, "etichetta_formula": FORMULE[formula][0], "posti": posti,
-        "audioguide": audioguide, "accessi": accessi, **importi(formula, posti, audioguide),
+        "audioguide": audioguide, "accessi": accessi, **importi(formula, posti, audioguide, quantita, famiglia),
     }
     return riepilogo, mostra_id
 
@@ -256,6 +254,14 @@ def preventivo(dati):
     """Mostra il totale previsto senza riservare posti."""
     riepilogo, _ = _calcola_prenotazione(dati, intero_positivo(dati.get("sessione_id"), "sessione_id"))
     return riepilogo
+
+
+def righe_da_riepilogo(riepilogo):
+    """Copia le righe nel database insieme alla prenotazione, nella stessa transazione."""
+    return [
+        RigaTariffaria(posizione=posizione, **riga)
+        for posizione, riga in enumerate(riepilogo["dettaglio_tariffe"], start=1)
+    ]
 
 
 def prenota(dati):
@@ -277,6 +283,7 @@ def prenota(dati):
             db.session.add(Prenotazione(
                 sessione_id=sessione_id, sessione_mostra_id=mostra_id,
                 nome=nome, email=email, codice_hash=hash_codice(codice), creata_il=ora_utc(),
+                righe_tariffarie=righe_da_riepilogo(riepilogo),
                 **{campo: riepilogo[campo] for campo in (
                     "formula", "posti", "audioguide", "prezzo_persona_cent", "prezzo_audioguida_cent", "totale_cent",
                 )},
@@ -411,6 +418,10 @@ def rappresenta_prenotazione(prenotazione):
         "posti": prenotazione.posti, "formula": prenotazione.formula, "audioguide": prenotazione.audioguide,
         "etichetta_formula": FORMULE.get(prenotazione.formula, ("Storica",))[0],
         "totale_cent": prenotazione.totale_cent, "accessi": accessi,
+        "prezzo_persona_cent": prenotazione.prezzo_persona_cent,
+        "prezzo_audioguida_cent": prenotazione.prezzo_audioguida_cent,
+        "tariffe_legacy": not prenotazione.righe_tariffarie,
+        "dettaglio_tariffe": [riga.rappresenta() for riga in prenotazione.righe_tariffarie],
         "stato": "annullata" if prenotazione.annullata_il else "attiva",
         "creata_il": data_iso(prenotazione.creata_il),
     }
@@ -420,7 +431,8 @@ def elenco_prenotazioni(sessione_id):
     """Restituisce anche le prenotazioni che abbinano una mostra."""
     if db.session.get(Sessione, sessione_id) is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
-    query = select(Prenotazione).where(prenotazioni_della_sessione(sessione_id))
+    query = select(Prenotazione).options(selectinload(Prenotazione.righe_tariffarie))
+    query = query.where(prenotazioni_della_sessione(sessione_id))
     query = query.order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
     return [rappresenta_prenotazione(prenotazione) for prenotazione in db.session.scalars(query)]
 

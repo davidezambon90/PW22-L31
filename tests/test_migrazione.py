@@ -171,3 +171,37 @@ def test_migrazione_servizi_preserva_le_tabelle_e_i_codici(tmp_path):
     client = app.test_client()
     assert client.get("/api/orari").json[0]["aperto"] is False
     assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200
+
+
+def test_migrazione_biglietteria_preserva_righe_e_backup(app, admin_client, crea_visita, ora_fissa):
+    client, _ = admin_client
+    sessione_id = crea_visita()
+    with app.app_context():
+        originale = Prenotazione(
+            sessione_id=sessione_id, nome="Ada", email="ada@example.org", posti=1,
+            formula="museo_autonomo", totale_cent=1350, prezzo_persona_cent=1350,
+            codice_hash=hashlib.sha256(CODICE.encode()).hexdigest(), creata_il=ora_fissa,
+        )
+        db.session.add(originale)
+        db.session.commit()
+        percorso = app.config["DATABASE_PATH"]
+
+    # La sola differenza con lo schema cdca7e5 è l’assenza della tabella figlia.
+    with closing(sqlite3.connect(percorso)) as copia, copia:
+        copia.execute("DROP TABLE righe_tariffarie")
+        tabelle = ["amministratori", "orari_museo", "richieste_informazioni", "visite", "sessioni", "prenotazioni"]
+        prima = {tabella: copia.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle}
+
+    runner = app.test_cli_runner()
+    assert "migrate-db" in runner.invoke(args=["init-db"]).output
+    esito = runner.invoke(args=["migrate-db"])
+    assert esito.exit_code == 0, (esito.output, esito.exception)
+    assert "già aggiornato" in runner.invoke(args=["migrate-db"]).output
+    backup, = percorso.parent.glob("test.backup-*.sqlite3")
+    for database in [percorso, backup]:
+        with closing(sqlite3.connect(database)) as copia:
+            assert {t: copia.execute(f"SELECT * FROM {t}").fetchall() for t in tabelle} == prima
+    risultato = client.get("/api/admin/prenotazioni").json["elementi"][0]
+    assert risultato["tariffe_legacy"] and risultato["dettaglio_tariffe"] == []
+    assert risultato["totale_cent"] == risultato["prezzo_persona_cent"] == 1350
+    assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200

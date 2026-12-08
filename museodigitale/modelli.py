@@ -126,6 +126,36 @@ class Prenotazione(db.Model):
     creata_il: Mapped[datetime]
     annullata_il: Mapped[datetime | None]
 
+    righe_tariffarie: Mapped[list["RigaTariffaria"]] = relationship(
+        order_by="RigaTariffaria.posizione", cascade="all, delete-orphan",
+    )
+
+
+class RigaTariffaria(db.Model):
+    """Quantità e prezzo unitario applicati al momento della conferma."""
+
+    __tablename__ = "righe_tariffarie"
+    __table_args__ = (
+        CheckConstraint("typeof(quantita) = 'integer' AND quantita BETWEEN 1 AND 10", name="quantita_tariffaria_valida"),
+        CheckConstraint(
+            "typeof(prezzo_unitario_cent) = 'integer' AND (prezzo_unitario_cent >= 0 OR codice = 'sconto_pacchetto')",
+            name="prezzo_unitario_valido",
+        ),
+    )
+
+    prenotazione_id: Mapped[int] = mapped_column(ForeignKey("prenotazioni.id", ondelete="CASCADE"), primary_key=True)
+    posizione: Mapped[int] = mapped_column(primary_key=True)
+    codice: Mapped[str] = mapped_column(db.String(30))
+    etichetta: Mapped[str] = mapped_column(db.String(100))
+    quantita: Mapped[int]
+    prezzo_unitario_cent: Mapped[int]
+
+    def rappresenta(self):
+        return {
+            "codice": self.codice, "etichetta": self.etichetta, "quantita": self.quantita,
+            "prezzo_unitario_cent": self.prezzo_unitario_cent,
+        }
+
 
 class Amministratore(db.Model):
     """Credenziali amministrative con password rappresentata da un hash."""

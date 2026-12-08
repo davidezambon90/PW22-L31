@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from . import museo, orari, servizi
 from .modelli import Guida, Prenotazione, Programmazione, Sessione, Visita, db
@@ -522,7 +522,8 @@ def catalogo_del_giorno(data, pagina, modalita):
 
 def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None, ricerca=""):
     """Filtra per data dell’accesso principale e per tutte le componenti del pacchetto."""
-    query = select(Prenotazione).join(Sessione, Sessione.id == Prenotazione.sessione_id)
+    query = select(Prenotazione).options(selectinload(Prenotazione.righe_tariffarie))
+    query = query.join(Sessione, Sessione.id == Prenotazione.sessione_id)
     ricerca = ricerca.strip()[:254].casefold()
     if ricerca:
         query = query.where(

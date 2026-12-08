@@ -46,8 +46,20 @@ def salva_guida(dati, guida_id=None):
         return _guida(guida)
 
 
-def _mostra(mostra):
+def stato_mostra(mostra, oggi):
+    """I giorni di apertura e chiusura sono inclusi nel periodo espositivo."""
+    if mostra.data_fine < oggi:
+        return "archivio"
+    if mostra.data_inizio > oggi:
+        return "prossima"
+    return "in_corso"
+
+
+def _mostra(mostra, oggi=None):
+    if oggi is None:
+        oggi = data_locale(servizi.ora_utc())
     return {
+        "stato": stato_mostra(mostra, oggi),
         "id": mostra.id, "visita_id": mostra.visita_id, "titolo": mostra.visita.titolo,
         "descrizione": mostra.visita.descrizione, "capienza_predefinita": mostra.visita.capienza_predefinita,
         "data_inizio": mostra.data_inizio.isoformat(), "data_fine": mostra.data_fine.isoformat(),
@@ -56,7 +68,8 @@ def _mostra(mostra):
 
 def mostre():
     query = select(MostraTemporanea).options(joinedload(MostraTemporanea.visita))
-    return [_mostra(mostra) for mostra in db.session.scalars(query.order_by(MostraTemporanea.data_inizio))]
+    oggi = data_locale(servizi.ora_utc())
+    return [_mostra(mostra, oggi) for mostra in db.session.scalars(query.order_by(MostraTemporanea.data_inizio))]
 
 
 def verifica_periodo_mostra(inizio, fine, mostra_id=None):

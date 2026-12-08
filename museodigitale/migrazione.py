@@ -1,4 +1,4 @@
-"""Migrazione esplicita dal modello di appuntamenti a visite e sessioni."""
+"""Migrazioni esplicite delle versioni SQLite del museo."""
 
 import sqlite3
 from contextlib import closing
@@ -11,7 +11,7 @@ from flask.cli import with_appcontext
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 
-from .modelli import OrarioMuseo, RichiestaInformazioni, db
+from .modelli import OrarioMuseo, RichiestaInformazioni, RigaTariffaria, db
 from .orari import inizializza_orari
 
 
@@ -27,6 +27,8 @@ def schema_precedente(connessione):
         return "sessioni"
     if not all(ispettore.has_table(tabella) for tabella in ("orari_museo", "richieste_informazioni")):
         return "servizi"
+    if not ispettore.has_table("righe_tariffarie"):
+        return "tariffe"
     return None
 
 
@@ -127,10 +129,14 @@ def migra_db():
                 _converti_schema(connessione)
             elif versione == "sessioni":
                 _estendi_schema(connessione)
-            # Nello schema con i servizi bastano le due nuove tabelle, senza ricopiare le precedenti.
-            OrarioMuseo.__table__.create(connessione, checkfirst=True)
-            RichiestaInformazioni.__table__.create(connessione, checkfirst=True)
-            inizializza_orari(connessione)
+            if versione != "tariffe":
+                OrarioMuseo.__table__.create(connessione, checkfirst=True)
+                RichiestaInformazioni.__table__.create(connessione, checkfirst=True)
+                inizializza_orari(connessione)
+            # Gli ordini anteriori alla biglietteria restano senza righe ricostruite.
+            RigaTariffaria.__table__.create(connessione, checkfirst=True)
+            if connessione.exec_driver_sql("PRAGMA foreign_key_check").first():
+                raise click.ClickException(f"Chiavi esterne incoerenti. Backup disponibile in {destinazione}.")
     except (SQLAlchemyError, OSError, sqlite3.Error) as errore:
         nota = f" Backup disponibile in {destinazione}." if destinazione else ""
         raise click.ClickException(f"Migrazione interrotta. Il database precedente è conservato.{nota}") from errore

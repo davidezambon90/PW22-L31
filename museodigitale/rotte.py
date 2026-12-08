@@ -51,7 +51,7 @@ def errore_http(errore):
 @pagine.get("/")
 def catalogo():
     """Mostra la pagina pubblica del museo."""
-    return render_template("catalogo.html")
+    return render_template("catalogo.html", listino=servizi.listino())
 
 
 @api.get("/visite")

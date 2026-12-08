@@ -4,8 +4,8 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from museodigitale import create_app, orari, servizi
-from museodigitale.dimostrazione import PREFISSO_PRECEDENTE
+from museodigitale import create_app, museo, orari, servizi
+from museodigitale.dimostrazione import MARCATORE, PREFISSO_PRECEDENTE
 from museodigitale.modelli import Guida, MostraTemporanea, OrarioMuseo, Prenotazione, Programmazione, RichiestaInformazioni, Sessione, Visita, db
 
 
@@ -37,7 +37,6 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
     assert set(r.formula for r in dati) == servizi.FORMULE.keys()
     assert {1, 10} <= {r.posti for r in dati}
     assert len({r.audioguide for r in dati}) >= 4
-    assert all(r.totale_cent == servizi.importi(r.formula, r.posti, r.audioguide)["totale_cent"] for r in dati)
     seconda = runner.invoke(args=["seed-demo"])
     assert seconda.exit_code == 0 and "già presente" in seconda.output
     assert _fotografia(app) == dati
@@ -50,6 +49,13 @@ def test_seed_demo_ripetibile_e_non_distruttivo(app, tmp_path, crea_visita, ora_
         assert orari.sessioni_da_verificare() == []
         mostre = list(db.session.scalars(select(MostraTemporanea).order_by(MostraTemporanea.data_inizio)))
         assert len(mostre) == 3 and all(a.data_fine < b.data_inizio for a, b in zip(mostre, mostre[1:]))
+        assert {museo.stato_mostra(m, servizi.data_locale(ora_fissa)) for m in mostre} == {"archivio", "in_corso", "prossima"}
+        ordini = list(db.session.scalars(select(Prenotazione)))
+        codici = {r.codice for ordine in ordini for r in ordine.righe_tariffarie}
+        assert {"famiglia", "gratuito", "over65", "studente", "junior", "audioguida", "guida", "mostra_abbinata"} <= codici
+        assert any(p.formula == "museo_autonomo" and p.totale_cent == 0 for p in ordini)
+        for ordine in ordini:
+            assert ordine.totale_cent == sum(r.quantita * r.prezzo_unitario_cent for r in ordine.righe_tariffarie)
         query = select(Sessione, servizi.posti_attivi_sessione()).join(Visita).where(Visita.codice_demo.is_not(None))
         righe = db.session.execute(query).all()
         future = [(s, occupati) for s, occupati in righe if s.inizio_utc > ora_fissa]
@@ -97,3 +103,30 @@ def test_seed_v1_riusa_tipo_e_conserva_prenotazioni(app, ora_fissa):
         assert db.session.get(Sessione, sessione_id).ereditata
         assert db.session.get(Sessione, sessione_id).capienza == 30
         assert db.session.scalar(select(Prenotazione).where(Prenotazione.email == "manuale@example.com")).posti == 2
+
+
+def test_aggiornamento_demo_inserisce_nuovi_esempi_e_conserva_ordine(app, ora_fissa):
+    with app.app_context():
+        visita = Visita(titolo="Collezione demo già presente", descrizione="Test", codice_demo=MARCATORE)
+        accesso = Sessione(visita=visita, inizio_utc=ora_fissa + timedelta(days=2), capienza=30)
+        ordine = Prenotazione(
+            nome="Ada", email="manuale@example.com", posti=2, codice_hash="a" * 64,
+            creata_il=ora_fissa, totale_cent=1950, formula="museo_autonomo",
+        )
+        db.session.add(accesso)
+        db.session.flush()
+        ordine.sessione_id = accesso.id
+        db.session.add(ordine)
+        db.session.commit()
+        identificativo = ordine.id
+
+    runner = app.test_cli_runner()
+    esito = runner.invoke(args=["seed-demo"])
+    assert esito.exit_code == 0 and "Prenotazioni tariffarie aggiunte: 3" in esito.output
+    assert "già presente" in runner.invoke(args=["seed-demo"]).output
+    with app.app_context():
+        originale = db.session.get(Prenotazione, identificativo)
+        assert originale.totale_cent == 1950 and originale.codice_hash == "a" * 64 and not originale.righe_tariffarie
+        aggiunte = db.session.scalars(select(Prenotazione).where(Prenotazione.id != identificativo)).all()
+        assert {ordine.posti for ordine in aggiunte} == {1, 6, 10}
+        assert {r.codice for ordine in aggiunte for r in ordine.righe_tariffarie} >= {"famiglia", "gratuito"}

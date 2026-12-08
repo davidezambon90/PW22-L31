@@ -1,13 +1,14 @@
 """Regole museali e concorrenza per sessioni, guide, mostre e pacchetti."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
 from sqlalchemy import func, select
 
-from museodigitale import servizi
-from museodigitale.modelli import Prenotazione, db
+from museodigitale import servizi, tariffe
+from museodigitale.modelli import Prenotazione, Sessione, db
 
 BASE = "/api/admin"
 GIORNO = "2035-06-05"
@@ -146,12 +147,17 @@ def test_formule_prezzi_e_storico(app, client, accessi, modo, formula, audio, to
     conferma = client.post("/api/prenotazioni", json={**dati, "totale_cent": totale})
     assert conferma.status_code == 201 and conferma.json["totale_cent"] == totale
     assert "biglietteria" in conferma.json["messaggio_pagamento"]
-    etichetta, modalita, combinata, _ = servizi.FORMULE[formula]
-    monkeypatch.setitem(servizi.FORMULE, formula, (etichetta, modalita, combinata, 9999))
+    if modo == "mostra":
+        monkeypatch.setattr(tariffe, "SOLO_MOSTRA", 9999)
+    else:
+        etichetta, requisiti, _ = tariffe.CATEGORIE["intero"]
+        monkeypatch.setitem(tariffe.CATEGORIE, "intero", (etichetta, requisiti, 9999))
+    assert client.post("/api/preventivo", json=dati).json["totale_cent"] != totale
     with app.app_context():
         salvata = db.session.scalars(select(Prenotazione)).one()
         assert salvata.totale_cent == totale
         assert salvata.prezzo_persona_cent != 9999
+        assert servizi.rappresenta_prenotazione(salvata)["dettaglio_tariffe"] == conferma.json["dettaglio_tariffe"]
 
 
 def test_audioguide_e_marginazione(client, accessi):
@@ -166,7 +172,10 @@ def test_audioguide_e_marginazione(client, accessi):
 
 def test_atomicita_concorrenza_e_annullamento(app, client, accessi):
     museo, esposta = accessi["autonoma"], accessi["mostra"]
-    dati = dati_prenota(museo["id"], formula="autonomo_mostra", sessione_mostra_id=esposta["id"], posti=4)
+    dati = dati_prenota(
+        museo["id"], formula="autonomo_mostra", sessione_mostra_id=esposta["id"], posti=4,
+        quantita_tariffe={"intero": 2, "junior": 2}, famiglia=True,
+    )
     partenza = Barrier(2)
 
     def tenta(_):
@@ -178,6 +187,7 @@ def test_atomicita_concorrenza_e_annullamento(app, client, accessi):
         risposte = list(esecutore.map(tenta, [1, 2]))
     assert sorted(r.status_code for r in risposte) == [201, 409]
     confermata = next(r.json for r in risposte if r.status_code == 201)
+    assert confermata["totale_cent"] == 5600 and len(confermata["accessi"]) == 2
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(Prenotazione)) == 1
         assert servizi.sessione_con_disponibilita(museo["id"])[1] == 4
@@ -187,6 +197,7 @@ def test_atomicita_concorrenza_e_annullamento(app, client, accessi):
     with app.app_context():
         assert servizi.sessione_con_disponibilita(museo["id"])[1] == 0
         assert servizi.sessione_con_disponibilita(esposta["id"])[1] == 0
+        assert db.session.scalars(select(Prenotazione)).one().righe_tariffarie[0].codice == "famiglia"
 
 
 def test_filtri_e_audioguide(admin_client, accessi):
@@ -217,3 +228,72 @@ def test_catalogo_indica_pacchetto_solo_se_la_mostra_e_accessibile(client, acces
     assert client.get(url).json["elementi"][0]["formule_applicabili"] == ["museo_guidato", "guidato_mostra"]
     assert client.post("/api/prenotazioni", json=dati_prenota(accessi["mostra"]["id"], posti=4)).status_code == 201
     assert client.get(url).json["elementi"][0]["formule_applicabili"] == ["museo_guidato"]
+
+
+def test_listino_pubblico(client):
+    dati = client.get("/api/listino").json
+    assert {r["id"]: r["prezzo_cent"] for r in dati["categorie"]} == {
+        "intero": 1200, "over65": 900, "studente": 700, "junior": 400, "gratuito": 0,
+    }
+    assert dati["famiglia"]["prezzo_cent"] == 2800
+
+
+def test_gratuita_supplementi_e_posti(client, accessi):
+    dati = dati_prenota(accessi["guidata"]["id"], formula="guidato_mostra", sessione_mostra_id=accessi["mostra"]["id"],
+                       posti=4, quantita_tariffe={"gratuito": 4})
+    esito = client.post("/api/prenotazioni", json=dati)
+    assert esito.status_code == 201 and esito.json["totale_cent"] == 4800
+    assert [r["prezzo_unitario_cent"] for r in esito.json["dettaglio_tariffe"]] == [0, 600, 700, -100]
+    assert client.post("/api/prenotazioni", json=dati).json["errore"]["codice"] == "posti_insufficienti"
+
+
+def test_famiglia_unica_e_tariffe_aggiuntive(client, accessi):
+    dati = {
+        "sessione_id": accessi["autonoma"]["id"],
+        "quantita_tariffe": {"intero": 4, "junior": 4, "studente": 1, "over65": 1},
+        "famiglia": True, "audioguide": 3,
+    }
+    esito = client.post("/api/preventivo", json=dati)
+    assert esito.status_code == 200 and esito.json["posti"] == 10 and esito.json["totale_cent"] == 8200
+    righe = {r["codice"]: r for r in esito.json["dettaglio_tariffe"]}
+    assert righe["famiglia"]["quantita"] == 1
+    assert righe["intero"]["quantita"] == righe["junior"]["quantita"] == 2
+    assert esito.json["prezzo_persona_cent"] is None
+
+
+@pytest.mark.parametrize("campi", [
+    {"quantita_tariffe": {"intero": True}}, {"quantita_tariffe": {"over65": -1}},
+    {"quantita_tariffe": {"studente": 1.5}}, {"quantita_tariffe": {"inesistente": 2}},
+    {"quantita_tariffe": {"intero": 2}, "posti": 3},
+    {"quantita_tariffe": {"junior": 6, "intero": 5}}, {"quantita_tariffe": {}},
+    {"quantita_tariffe": {"intero": 2, "junior": 1}, "famiglia": True},
+    {"quantita_tariffe": {"intero": 2, "junior": 2}, "famiglia": 2},
+])
+def test_composizioni_non_valide(client, accessi, campi):
+    dati = {"sessione_id": accessi["autonoma"]["id"], **campi}
+    assert client.post("/api/preventivo", json=dati).status_code == 400
+
+
+def test_sola_mostra_tariffa_unica(client, accessi):
+    dati = {"sessione_id": accessi["mostra"]["id"], "quantita_tariffe": {"gratuito": 1}}
+    assert client.post("/api/preventivo", json=dati).status_code == 400
+    dati["quantita_tariffe"] = {"intero": 1}
+    assert client.post("/api/preventivo", json=dati).json["totale_cent"] == 1000
+
+
+def test_stati_mostre_e_archivio(app, admin_client, accessi, ora_fissa, monkeypatch):
+    client, _ = admin_client
+    assert mostra(admin_client, "2035-05-01", "2035-05-15").status_code == 201
+    assert mostra(admin_client, "2035-06-01", "2035-06-03").status_code == 201
+    stati = {m["data_inizio"]: m["stato"] for m in client.get("/api/mostre").json}
+    assert stati == {"2035-05-01": "archivio", "2035-06-01": "in_corso", GIORNO: "prossima"}
+    monkeypatch.setattr(servizi, "ora_utc", lambda: ora_fissa + timedelta(days=4, hours=11, minutes=59))
+    assert client.get("/api/mostre?data=" + GIORNO).json[0]["stato"] == "in_corso"
+    monkeypatch.setattr(servizi, "ora_utc", lambda: ora_fissa + timedelta(days=5))
+    assert client.get("/api/mostre?data=" + GIORNO).json[0]["stato"] == "archivio"
+    assert client.post("/api/prenotazioni", json=dati_prenota(accessi["mostra"]["id"])).status_code == 409
+    # Anche una fascia fuori periodo inserita fuori dall'app non può essere venduta.
+    with app.app_context():
+        db.session.get(Sessione, accessi["mostra"]["id"]).inizio_utc = ora_fissa + timedelta(days=6)
+        db.session.commit()
+    assert client.post("/api/preventivo", json=dati_prenota(accessi["mostra"]["id"])).json["errore"]["codice"] == "mostra_non_prenotabile"

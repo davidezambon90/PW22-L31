@@ -16,6 +16,7 @@ PREFISSO_DEMO = "atlante-demo-v2-"
 PREFISSO_PRECEDENTE = "atlante-demo-v1-"
 MARCATORE = PREFISSO_DEMO + "collezione"
 SEME = 22032
+ARCHIVIO_DEMO = "atlante-demo-v3-archivio"
 
 # Titolo, tema, durata indicativa e capienza predefinita.
 ESPERIENZE = (
@@ -166,34 +167,107 @@ def _crea_calendario(oggi, giorno_storico):
             _programma(visita, _demo_mensile(inizio, fascia, durata), capienza, durata, guida)
 
 
-def _inizio_ciclo_demo(oggi):
-    """Trova una finestra di 42 giorni libera nella sala, anche con dati inseriti a mano."""
-    libero = oggi + timedelta(days=1)
-    query = select(MostraTemporanea).order_by(MostraTemporanea.data_inizio)
-    for mostra in db.session.scalars(query):
-        if mostra.data_fine < libero:
-            continue
-        if mostra.data_inizio >= libero + timedelta(days=42):
-            break
-        libero = mostra.data_fine + timedelta(days=1)
-    return libero - timedelta(days=1)
+def _crea_mostra(contenuto, codice, inizio, fine, adesso):
+    """Crea un esemplare demo nel periodo libero e rispetta gli orari del museo."""
+    museo.verifica_periodo_mostra(inizio, fine)
+    titolo, descrizione = contenuto
+    visita = Visita(
+        titolo=titolo, descrizione=descrizione, categoria="Mostre temporanee", modalita="mostra",
+        capienza_predefinita=20, durata_minuti=60, codice_demo=codice,
+    )
+    db.session.add(MostraTemporanea(visita=visita, data_inizio=inizio, data_fine=fine))
+    db.session.flush()
+    giorni = list(_giorni_compatibili(inizio, (fine - inizio).days + 1, ["11:30", "17:45"], 60, "mostra"))
+    for giorno, fasce in giorni[:10:2]:
+        prossime = [fascia for fascia in fasce if _orario(giorno, fascia) > adesso]
+        passate = [fascia for fascia in fasce if fascia not in prossime]
+        if prossime:
+            _programma(visita, {"data_iniziale": giorno.isoformat(), "fasce_orarie": prossime}, 20, 60)
+        for fascia in passate:
+            db.session.add(Sessione(visita=visita, inizio_utc=_orario(giorno, fascia), capienza=20, durata_minuti=60))
 
 
-def _crea_mostre(inizio_ciclo):
-    """Riserva tre periodi consecutivi nella finestra trovata."""
-    for indice, (titolo, descrizione) in enumerate(MOSTRE):
-        inizio = inizio_ciclo + timedelta(days=1 + indice * 14)
-        fine = inizio + timedelta(days=13)
-        museo.verifica_periodo_mostra(inizio, fine)
-        visita = Visita(
-            titolo=titolo, descrizione=descrizione, categoria="Mostre temporanee", modalita="mostra",
-            capienza_predefinita=20, durata_minuti=60, codice_demo=f"{PREFISSO_DEMO}mostra-{indice}",
-        )
-        db.session.add(MostraTemporanea(visita=visita, data_inizio=inizio, data_fine=fine))
-        db.session.flush()
-        giorni = list(_giorni_compatibili(inizio, 14, ["11:30", "17:45"], 60, "mostra"))
-        for giorno, fasce in giorni[:10:2]:
-            _programma(visita, {"data_iniziale": giorno.isoformat(), "fasce_orarie": fasce}, 20, 60)
+def _completa_mostre(oggi, adesso):
+    """Trova spazio nel calendario senza cambiare i periodi già registrati."""
+    esistenti = list(db.session.scalars(select(MostraTemporanea).order_by(MostraTemporanea.data_inizio)))
+    stati = {museo.stato_mostra(mostra, oggi) for mostra in esistenti}
+    fine = oggi - timedelta(days=1)
+    for mostra in reversed(esistenti):
+        if mostra.data_inizio <= fine and mostra.data_fine >= fine - timedelta(days=13):
+            fine = mostra.data_inizio - timedelta(days=1)
+    _crea_mostra(MOSTRE[1], ARCHIVIO_DEMO, fine - timedelta(days=13), fine, adesso)
+
+    fine_attuale = oggi
+    if "in_corso" not in stati:
+        fine_attuale = oggi + timedelta(days=13)
+        futura = next((m for m in esistenti if m.data_inizio > oggi), None)
+        if futura:
+            fine_attuale = min(fine_attuale, futura.data_inizio - timedelta(days=1))
+        _crea_mostra(MOSTRE[0], "atlante-demo-v3-corso", oggi, fine_attuale, adesso)
+
+    if "prossima" not in stati:
+        ultima = max((mostra.data_fine for mostra in esistenti), default=oggi)
+        inizio = max(fine_attuale, ultima) + timedelta(days=1)
+        _crea_mostra(MOSTRE[2], "atlante-demo-v3-prossima", inizio, inizio + timedelta(days=13), adesso)
+
+
+def _tariffe_demo(posti, modalita, indice):
+    """Alterna biglietti singoli, famiglie e gruppi misti senza dati di idoneità personali."""
+    if modalita == "mostra":
+        return {"intero": posti}, False
+    if posti >= 4 and indice % 4 == 0:
+        return {"intero": 2, "junior": 2, "studente": posti - 4}, True
+    if posti >= 3 and indice % 2:
+        return {"intero": posti - 3, "over65": 1, "junior": 1, "gratuito": 1}, False
+    categoria = ("gratuito", "studente", "over65")[indice % 3]
+    return {categoria: posti}, False
+
+
+def _prenotazione_demo(sessione, posti, numero, adesso, casuale, *, mostra=None, annullata=False, prefisso=""):
+    modalita = sessione.visita.modalita
+    formula = servizi.FORMULA_BASE[modalita]
+    if mostra:
+        formula = "autonomo_mostra" if modalita == "autonoma" else "guidato_mostra"
+    audio = casuale.randint(0, posti) if modalita == "autonoma" else 0
+    riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
+    codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
+    quantita, famiglia = _tariffe_demo(posti, modalita, numero)
+    riepilogo = servizi.importi(formula, posti, audio, quantita, famiglia)
+    righe = servizi.righe_da_riepilogo(riepilogo)
+    del riepilogo["dettaglio_tariffe"]
+    return Prenotazione(
+        sessione_id=sessione.id, sessione_mostra_id=mostra.id if mostra else None,
+        nome=f"Visitatore demo {numero:03d}", email=f"visitatore{prefisso}{numero:03d}@example.com",
+        posti=posti, formula=formula, audioguide=audio, righe_tariffarie=righe, **riepilogo,
+        codice_hash=servizi.hash_codice(codice), creata_il=riferimento,
+        annullata_il=riferimento + timedelta(days=1) if annullata else None,
+    )
+
+
+def _aggiunte_biglietteria(collezione, adesso):
+    """Crea pochi esempi su un dataset precedente, con gli ordini originali intatti."""
+    oggi = servizi.data_locale(adesso)
+    esistenti = set(db.session.scalars(select(Sessione.inizio_utc).where(Sessione.visita_id == collezione.id)))
+    settimana = orari.settimana()
+    for scarto in range(1, 15):
+        giorno = oggi + timedelta(days=scarto)
+        apertura = settimana[giorno.isoweekday()].apertura
+        for fascia in (apertura, "11:20", "14:20", "16:20"):
+            if not fascia or not _compatibile(giorno, fascia, 75, "autonoma"):
+                continue
+            inizio = _orario(giorno, fascia)
+            if inizio in esistenti:
+                continue
+            accesso = Sessione(visita=collezione, inizio_utc=inizio, capienza=40, durata_minuti=75)
+            db.session.add(accesso)
+            db.session.flush()
+            casuale = Random(SEME + 1)
+            for numero, posti, annullata in ((3, 10, False), (4, 6, False), (6, 1, True)):
+                db.session.add(_prenotazione_demo(
+                    accesso, posti, numero, adesso, casuale, annullata=annullata, prefisso="-tariffe-",
+                ))
+            return 3
+    raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la biglietteria demo.")
 
 
 def _inserisci_prenotazioni(sessioni, adesso, casuale):
@@ -207,20 +281,8 @@ def _inserisci_prenotazioni(sessioni, adesso, casuale):
         return sessione.capienza - occupati[sessione.id]
 
     def aggiungi(sessione, posti, *, mostra=None, annullata=False):
-        numero = len(prenotazioni) + 1
-        modalita = sessione.visita.modalita
-        formula = servizi.FORMULA_BASE[modalita]
-        if mostra:
-            formula = "autonomo_mostra" if modalita == "autonoma" else "guidato_mostra"
-        audio = casuale.randint(0, posti) if modalita == "autonoma" else 0
-        riferimento = min(sessione.inizio_utc, adesso) - timedelta(days=casuale.randint(2, 12))
-        codice = urlsafe_b64encode(casuale.randbytes(16)).decode("ascii").rstrip("=")
-        prenotazioni.append(Prenotazione(
-            sessione_id=sessione.id, sessione_mostra_id=mostra.id if mostra else None,
-            nome=f"Visitatore demo {numero:03d}", email=f"visitatore{numero:03d}@example.com",
-            posti=posti, formula=formula, audioguide=audio, **servizi.importi(formula, posti, audio),
-            codice_hash=servizi.hash_codice(codice), creata_il=riferimento,
-            annullata_il=riferimento + timedelta(days=1) if annullata else None,
+        prenotazioni.append(_prenotazione_demo(
+            sessione, posti, len(prenotazioni) + 1, adesso, casuale, mostra=mostra, annullata=annullata,
         ))
         if not annullata:
             occupati[sessione.id] += posti
@@ -284,14 +346,21 @@ def carica_demo():
         with servizi.transazione_scrittura():
             adesso = servizi.ora_utc()
             aggiunte = _richieste_demo(adesso)
-            if db.session.scalar(select(Visita.id).where(Visita.codice_demo == MARCATORE)) is not None:
-                click.echo(f"Dataset Museo Atlante già presente. Richieste informazioni aggiunte: {aggiunte}.")
-                return
             oggi = servizi.data_locale(adesso)
+            collezione = db.session.scalar(select(Visita).where(Visita.codice_demo == MARCATORE))
+            if collezione is not None:
+                if db.session.scalar(select(Visita.id).where(Visita.codice_demo == ARCHIVIO_DEMO)) is not None:
+                    click.echo(f"Dataset Museo Atlante già presente. Richieste informazioni aggiunte: {aggiunte}.")
+                    return
+                _completa_mostre(oggi, adesso)
+                totale = _aggiunte_biglietteria(collezione, adesso)
+                click.echo(f"Dataset Museo Atlante aggiornato. Prenotazioni tariffarie aggiunte: {totale}. "
+                           f"Richieste informazioni aggiunte: {aggiunte}.")
+                return
+
             prima_sessione = db.session.scalar(select(db.func.coalesce(db.func.max(Sessione.id), 0)))
-            inizio = _inizio_ciclo_demo(oggi)
-            _crea_calendario(inizio, oggi)
-            _crea_mostre(inizio)
+            _crea_calendario(oggi, oggi)
+            _completa_mostre(oggi, adesso)
             sessioni = list(db.session.scalars(
                 select(Sessione).where(Sessione.id > prima_sessione).order_by(Sessione.inizio_utc, Sessione.id)
             ))
@@ -299,5 +368,5 @@ def carica_demo():
             future = sum(sessione.inizio_utc > adesso for sessione in sessioni)
     except servizi.ErroreApplicativo as errore:
         raise click.ClickException(str(errore)) from errore
-    click.echo(f"Demo caricata: 14 visite guidate, 3 mostre, {future} sessioni future, "
+    click.echo(f"Demo caricata: 14 visite guidate, calendario mostre, {future} sessioni future, "
                f"{len(sessioni) - future} storiche, {totale} prenotazioni e {aggiunte} richieste informazioni.")
