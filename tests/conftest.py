@@ -67,3 +67,24 @@ def dati_prenotazione():
         return dati
 
     return prepara
+
+
+@pytest.fixture
+def password_admin():
+    return "password-prototipo-di-test"
+
+
+@pytest.fixture
+def account_admin(app, password_admin):
+    runner = app.test_cli_runner()
+    risposta = runner.invoke(args=["crea-admin", " Admin "], input=f"{password_admin}\n{password_admin}\n")
+    assert risposta.exit_code == 0, risposta.output
+    return {"username": "ADMIN", "password": password_admin}
+
+
+@pytest.fixture
+def admin_client(client, account_admin):
+    csrf = client.get("/api/admin/sessione").json["csrf"]
+    risposta = client.post("/api/admin/login", json=account_admin, headers={"X-CSRF-Token": csrf})
+    assert risposta.status_code == 200
+    return client, {"X-CSRF-Token": risposta.json["csrf"]}

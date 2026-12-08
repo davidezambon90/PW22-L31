@@ -8,9 +8,13 @@ Per inizializzare lo schema e avviare Flask con Python 3.12:
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 flask --app museodigitale init-db
+flask --app museodigitale crea-admin admin
 flask --app museodigitale run --port 8080
 ```
+
+Il catalogo è su `http://localhost:8080/`. Accedi da `/admin` con l'account creato da terminale.
 
 Per eseguire le verifiche automatiche, usa `python -m pytest`.
 

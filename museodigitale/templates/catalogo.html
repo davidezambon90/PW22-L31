@@ -2,6 +2,9 @@
 {% block script %}
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
 {% endblock %}
+{% block navigazione %}
+  <a href="{{ url_for('pagine.amministrazione') }}">Amministrazione</a>
+{% endblock %}
 {% block contenuto %}
   <section class="introduzione">
     <h1>Visite al museo</h1>
@@ -27,7 +30,7 @@
     <div class="elenco">
       <section class="scheda" aria-labelledby="titolo-prenota">
         <h2 id="titolo-prenota">Prenota i posti</h2>
-        <form id="form-prenota">
+        <form id="form-prenota" method="post">
           <label for="visita">Visita</label>
           <select id="visita" name="visita_id" required></select>
           <label for="nome">Nome</label>
@@ -50,7 +53,7 @@
       </section>
       <section class="scheda" aria-labelledby="titolo-annulla">
         <h2 id="titolo-annulla">Annulla una prenotazione</h2>
-        <form id="form-annulla">
+        <form id="form-annulla" method="post">
           <label for="codice-annulla">Codice di prenotazione</label>
           <input id="codice-annulla" name="codice" minlength="22" maxlength="22" required>
           <label for="email-annulla">Email usata per prenotare</label>

@@ -58,3 +58,23 @@ form button { justify-self: start; margin-top: .35rem; }
 @media (max-width: 720px) {
   .catalogo { grid-template-columns: 1fr; }
 }
+
+.accesso { max-width: 28rem; }
+.indicatori { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; margin: 0 0 1.5rem; }
+.indicatori dt { color: var(--attenuato); font-size: .9rem; }
+.indicatori dd { margin: .2rem 0 0; color: var(--verde); font-family: Georgia, serif; font-size: 2rem; }
+.gestione { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; gap: 1rem; }
+.lista-visite { margin: 0; padding: 0; list-style: none; }
+.lista-visite li { padding-block: .9rem; border-top: 1px solid var(--bordo); overflow-wrap: anywhere; }
+.lista-visite p { color: var(--attenuato); margin: .4rem 0; }
+.calendario-azioni { justify-content: flex-start; }
+#sezione-prenotazioni { margin-top: 1rem; }
+.tabella { overflow-x: auto; }
+table { width: 100%; min-width: 34rem; border-collapse: collapse; }
+th, td { padding: .6rem; border-bottom: 1px solid var(--bordo); text-align: left; }
+th { font-size: .9rem; }
+td { overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .gestione { grid-template-columns: 1fr; }
+}

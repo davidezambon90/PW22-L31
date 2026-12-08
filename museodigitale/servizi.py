@@ -6,12 +6,14 @@ import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from .modelli import Prenotazione, Visita, db
 
+FUSO_MUSEO = ZoneInfo("Europe/Rome")
 MASSIMO_INTERO_SQLITE = 2**63 - 1
 FORMATO_EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 FORMATO_CODICE = re.compile(r"[A-Za-z0-9_-]{22}")
@@ -107,10 +109,17 @@ def rappresenta_visita(visita, occupati):
 
 def elenco_visite(*, solo_future):
     """Legge visite e disponibilità con un'unica query."""
+    adesso = ora_utc()
     query = select(Visita, _posti_attivi()).order_by(Visita.inizio_utc, Visita.id)
     if solo_future:
-        query = query.where(Visita.inizio_utc > ora_utc())
-    return [rappresenta_visita(visita, occupati) for visita, occupati in db.session.execute(query)]
+        query = query.where(Visita.inizio_utc > adesso)
+    risultati = []
+    for visita, occupati in db.session.execute(query):
+        dati = rappresenta_visita(visita, occupati)
+        if not solo_future:
+            dati["modificabile"] = visita.inizio_utc > adesso
+        risultati.append(dati)
+    return risultati
 
 
 def visita_con_disponibilita(visita_id):
@@ -184,3 +193,124 @@ def annulla(dati):
         if inizio <= adesso:
             raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
         prenotazione.annullata_il = adesso
+
+
+def _interpreta_orario(dati):
+    """Converte un orario di Roma in UTC, rifiutando salti e ripetizioni dell'ora."""
+    valore = testo_obbligatorio(dati, "inizio_locale", 16)
+    try:
+        locale = datetime.strptime(valore, "%Y-%m-%dT%H:%M")
+        if locale.isoformat(timespec="minutes") != valore:
+            raise ValueError
+        candidati = {
+            locale.replace(tzinfo=FUSO_MUSEO, fold=fold).astimezone(UTC)
+            for fold in (0, 1)
+        }
+        validi = [
+            istante for istante in candidati
+            if istante.astimezone(FUSO_MUSEO).replace(tzinfo=None) == locale
+        ]
+    except (ValueError, OverflowError) as errore:
+        raise ErroreApplicativo(400, "dati_non_validi", "Usa una data e un orario validi.") from errore
+
+    if len(validi) != 1:
+        raise ErroreApplicativo(
+            400, "orario_non_valido", "L'orario è ambiguo o inesistente a causa del cambio dell'ora."
+        )
+    return validi[0].replace(tzinfo=None)
+
+
+def _campi_visita(dati, *, parziale):
+    """Estrae i campi ammessi per la creazione o la modifica di una visita."""
+    ammessi = {"titolo", "descrizione", "inizio_locale", "capienza"}
+    if not dati or dati.keys() - ammessi:
+        raise ErroreApplicativo(400, "dati_non_validi", "Invia i campi previsti per la visita.")
+
+    valori = {}
+    if "titolo" in dati or not parziale:
+        valori["titolo"] = testo_obbligatorio(dati, "titolo", 120)
+    if "descrizione" in dati or not parziale:
+        valori["descrizione"] = testo_obbligatorio(dati, "descrizione", 2000)
+    if "inizio_locale" in dati or not parziale:
+        valori["inizio_utc"] = _interpreta_orario(dati)
+    if "capienza" in dati or not parziale:
+        valori["capienza"] = intero_positivo(dati.get("capienza"), "capienza")
+    return valori
+
+
+def crea_visita(dati):
+    """Salva un appuntamento futuro e restituisce la sua disponibilità iniziale."""
+    valori = _campi_visita(dati, parziale=False)
+    with scrittura_visite():
+        if valori["inizio_utc"] <= ora_utc():
+            raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
+        visita = Visita(**valori)
+        db.session.add(visita)
+        db.session.flush()
+        return rappresenta_visita(visita, occupati=0)
+
+
+def modifica_visita(visita_id, dati):
+    """Controlla lo stato e i posti già occupati prima di aggiornare la visita."""
+    valori = _campi_visita(dati, parziale=True)
+    with scrittura_visite():
+        visita, occupati = visita_con_disponibilita(visita_id)
+        adesso = ora_utc()
+        inizio = valori.get("inizio_utc", visita.inizio_utc)
+        if visita.inizio_utc <= adesso:
+            raise ErroreApplicativo(409, "visita_iniziata", "Una visita già iniziata resta nello storico.")
+        if inizio <= adesso:
+            raise ErroreApplicativo(400, "dati_non_validi", "Inserisci una data futura.")
+        if occupati and inizio != visita.inizio_utc:
+            raise ErroreApplicativo(409, "visita_prenotata", "Ci sono prenotazioni attive per questo orario.")
+        if valori.get("capienza", visita.capienza) < occupati:
+            raise ErroreApplicativo(409, "capienza_insufficiente", "La capienza è inferiore ai posti già prenotati.")
+
+        for campo, valore in valori.items():
+            setattr(visita, campo, valore)
+        return rappresenta_visita(visita, occupati)
+
+
+def elenco_prenotazioni(visita_id):
+    """Restituisce le prenotazioni attive e annullate per una visita."""
+    if db.session.get(Visita, visita_id) is None:
+        raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
+    query = (
+        select(Prenotazione)
+        .where(Prenotazione.visita_id == visita_id)
+        .order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
+    )
+    return [
+        {
+            "id": prenotazione.id,
+            "nome": prenotazione.nome,
+            "email": prenotazione.email,
+            "posti": prenotazione.posti,
+            "stato": "annullata" if prenotazione.annullata_il else "attiva",
+            "creata_il": data_iso(prenotazione.creata_il),
+        }
+        for prenotazione in db.session.scalars(query)
+    ]
+
+
+def indicatori_dashboard():
+    """Calcola gli indicatori delle visite future da un'unica lettura SQLite."""
+    query = (
+        select(Visita.capienza, func.count(Prenotazione.id), func.coalesce(func.sum(Prenotazione.posti), 0))
+        .outerjoin(Prenotazione, and_(
+            Prenotazione.visita_id == Visita.id,
+            Prenotazione.annullata_il.is_(None),
+        ))
+        .where(Visita.inizio_utc > ora_utc())
+        .group_by(Visita.id, Visita.capienza)
+    )
+    righe = db.session.execute(query).all()
+    capienza = sum(riga[0] for riga in righe)
+    posti = sum(riga[2] for riga in righe)
+    return {
+        "visite_future": len(righe),
+        "prenotazioni_attive": sum(riga[1] for riga in righe),
+        "posti_prenotati": posti,
+        "posti_totali": capienza,
+        "tasso_occupazione": round(posti / capienza * 100, 1) if capienza else None,
+    }

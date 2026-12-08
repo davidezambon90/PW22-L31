@@ -12,7 +12,7 @@ from museodigitale.modelli import Amministratore, Prenotazione, Visita, db
 
 def test_inizializzazione_ripetibile(tmp_path):
     percorso = tmp_path / "istanza" / "museo.sqlite3"
-    app = create_app({"DATABASE_PATH": percorso})
+    app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
     runner = app.test_cli_runner()
 
     assert runner.invoke(args=["init-db"]).exit_code == 0

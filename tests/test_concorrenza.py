@@ -106,3 +106,27 @@ def test_lock_oltre_timeout_e_richiesta_successiva(app, client, crea_visita, dat
         event.remove(motore, "checkout", timeout_breve)
 
     assert client.post(PRENOTAZIONI, json=dati).status_code == 201
+
+
+def test_riduzione_capienza_concorrente(app, admin_client, crea_visita, dati_prenotazione):
+    amministratore, headers = admin_client
+    visita_id = crea_visita(capienza=2)
+    partenza = Barrier(2)
+
+    def prenota():
+        partenza.wait(timeout=5)
+        with app.test_client() as client:
+            return client.post(PRENOTAZIONI, json=dati_prenotazione(visita_id, posti=2))
+
+    def riduci():
+        partenza.wait(timeout=5)
+        return amministratore.patch(f"/api/admin/visite/{visita_id}", json={"capienza": 1}, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as esecutore:
+        prenotazione = esecutore.submit(prenota)
+        modifica = esecutore.submit(riduci)
+        esito = (prenotazione.result().status_code, modifica.result().status_code)
+
+    assert esito in {(201, 409), (409, 200)}
+    visita = amministratore.get("/api/admin/visite").json[0]
+    assert (visita["capienza"], visita["disponibilita"]) == ((2, 0) if esito[0] == 201 else (1, 1))

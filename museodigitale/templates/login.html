@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block titolo %}Accesso amministrativo · MuseoDigitale{% endblock %}
+{% block script %}
+  <script type="module" src="{{ url_for('static', filename='amministrazione.js') }}"></script>
+{% endblock %}
+{% block contenuto %}
+  <section class="introduzione">
+    <h1>Accesso amministrativo</h1>
+  </section>
+  <section class="scheda accesso" aria-label="Credenziali">
+    <form id="form-login" method="post">
+      <label for="username">Username</label>
+      <input id="username" name="username" maxlength="80" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" required>
+      <button type="submit" disabled>Accedi</button>
+    </form>
+    <p id="stato-login" class="esito" role="status" hidden></p>
+    <noscript>Attiva JavaScript per accedere all'amministrazione.</noscript>
+  </section>
+{% endblock %}

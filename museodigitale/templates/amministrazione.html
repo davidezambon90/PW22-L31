@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block titolo %}Amministrazione · MuseoDigitale{% endblock %}
+{% block script %}
+  <script type="module" src="{{ url_for('static', filename='amministrazione.js') }}"></script>
+{% endblock %}
+{% block navigazione %}
+  <button type="button" class="secondario" id="esci" disabled>Esci</button>
+{% endblock %}
+{% block contenuto %}
+  <section class="introduzione">
+    <h1>Amministrazione</h1>
+    <p id="stato-admin" class="esito" role="status" hidden></p>
+  </section>
+  <section aria-labelledby="titolo-dashboard">
+    <h2 id="titolo-dashboard">Visite future</h2>
+    <dl id="dashboard" class="indicatori">
+      <div class="scheda"><dt>Visite in programma</dt><dd id="visite_future">—</dd></div>
+      <div class="scheda"><dt>Prenotazioni attive</dt><dd id="prenotazioni_attive">—</dd></div>
+      <div class="scheda"><dt>Posti prenotati</dt><dd id="posti_prenotati">—</dd></div>
+      <div class="scheda"><dt>Posti totali</dt><dd id="posti_totali">—</dd></div>
+      <div class="scheda"><dt>Tasso di occupazione</dt><dd id="tasso_occupazione">—</dd></div>
+    </dl>
+  </section>
+  <div class="gestione">
+    <section class="scheda" aria-labelledby="titolo-gestione">
+      <h2 id="titolo-gestione">Calendario visite</h2>
+      <p id="stato-calendario" class="esito" role="status">Caricamento delle visite…</p>
+      <ul id="calendario" class="lista-visite"></ul>
+    </section>
+    <section class="scheda" aria-labelledby="titolo-editor">
+      <h2 id="titolo-editor">Nuova visita</h2>
+      <form id="form-visita" method="post">
+        <label for="titolo">Titolo</label>
+        <input id="titolo" name="titolo" maxlength="120" required>
+        <label for="descrizione">Descrizione</label>
+        <textarea id="descrizione" name="descrizione" rows="4" maxlength="2000" required></textarea>
+        <label for="inizio">Data e ora (Roma)</label>
+        <input id="inizio" name="inizio_locale" type="datetime-local" required>
+        <label for="capienza">Capienza</label>
+        <input id="capienza" name="capienza" type="number" min="1" required>
+        <div class="azioni">
+          <button type="submit" id="salva-visita" disabled>Crea visita</button>
+          <button type="button" id="annulla-modifica" class="secondario" hidden>Annulla modifica</button>
+        </div>
+      </form>
+      <p id="stato-editor" class="esito" role="status" hidden></p>
+    </section>
+  </div>
+  <section id="sezione-prenotazioni" class="scheda" aria-labelledby="titolo-prenotazioni" hidden>
+    <h2 id="titolo-prenotazioni" tabindex="-1">Prenotazioni</h2>
+    <p id="stato-prenotazioni" class="esito" role="status" hidden></p>
+    <div class="tabella" id="tabella-prenotazioni" hidden>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Nome</th>
+            <th scope="col">Email</th>
+            <th scope="col">Posti</th>
+            <th scope="col">Stato</th>
+            <th scope="col">Ricevuta il</th>
+          </tr>
+        </thead>
+        <tbody id="prenotazioni"></tbody>
+      </table>
+    </div>
+  </section>
+  <noscript>Attiva JavaScript per usare l'amministrazione.</noscript>
+{% endblock %}

@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 
 import click
@@ -26,9 +27,16 @@ def create_app(config=None):
         SQLITE_TIMEOUT=3.0,
         SECRET_KEY=os.environ.get("SECRET_KEY"),
         MAX_CONTENT_LENGTH=16 * 1024,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
+        SESSION_REFRESH_EACH_REQUEST=False,
     )
     if config:
         app.config.update(config)
+    if not app.config["SECRET_KEY"]:
+        raise RuntimeError("Imposta la variabile SECRET_KEY prima di avviare MuseoDigitale.")
 
     percorso = Path(app.config["DATABASE_PATH"]).expanduser().resolve()
     percorso.parent.mkdir(parents=True, exist_ok=True)
@@ -45,11 +53,13 @@ def create_app(config=None):
     with app.app_context():
         event.listen(db.engine, "connect", _abilita_chiavi_esterne)
 
+    from .autenticazione import crea_admin
     from .rotte import api, pagine
 
     app.register_blueprint(pagine)
     app.register_blueprint(api)
     app.cli.add_command(inizializza_db)
+    app.cli.add_command(crea_admin)
     return app
 
 
