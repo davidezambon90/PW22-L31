@@ -6,7 +6,7 @@ Il progetto del corso di laurea L-31 simula il flusso di un piccolo museo che pu
 
 ### Attività e componenti
 
-- Il checkout iniziale conteneva il README. Lo sviluppo è stato avviato sul branch `codex/museodigitale`.
+- Il checkout iniziale conteneva il README. Lo sviluppo è proseguito su un branch dedicato, attualmente denominato `develop/museodigitale`.
 - La funzione `create_app` configura Flask, Flask-SQLAlchemy e il percorso del database. Il comando `flask --app museodigitale init-db` crea le tabelle mancanti a partire dai modelli. La rotta `/` rende il template HTML iniziale.
 - `modelli.py` definisce le tabelle delle visite, delle prenotazioni e degli amministratori. SQLite applica i vincoli sulla capienza e sui posti, l'unicità del codice e dello username e la chiave esterna tra prenotazione e visita.
 - `requirements.txt` fissa le versioni delle librerie applicative dirette. `requirements-dev.txt` aggiunge pytest. Il database locale e l'ambiente virtuale sono esclusi da Git.
@@ -254,7 +254,7 @@ Nella prima versione il personale ripeteva titolo e descrizione per ogni appunta
 
 Il sito usa Jinja, CSS e JavaScript vanilla. Le date/orari e lo stato dei posti sono separati visivamente dal modulo di contatto. L’area amministrativa offre viste dedicate a calendario, tipi di visita e programmazioni. Il calendario è paginato e filtra per tipo, giorno e periodo. Le tabelle si dispongono in schede su schermi piccoli e le etichette visive supplementari sono escluse dal nome accessibile delle celle.
 
-Le due immagini WebP locali, `modello-navale.webp` e `carta-nautica.webp`, sono illustrazioni fotografiche generate per il museo immaginario con OpenAI ImageGen. Fraunces e DM Sans sono distribuiti localmente come WOFF2 con i testi della SIL Open Font License nella stessa cartella. L’icona SVG della bussola è originale del progetto. I colori di fondo e i font di sistema offrono una resa di riserva mentre si caricano gli asset locali.
+Le due immagini WebP locali, `modello-navale.webp` e `carta-nautica.webp`, sono illustrazioni fotografiche create per il museo immaginario mediante uno strumento di generazione di immagini basato su intelligenza artificiale. Fraunces e DM Sans sono distribuiti localmente come WOFF2 con i testi della SIL Open Font License nella stessa cartella. L’icona SVG della bussola è originale del progetto. I colori di fondo e i font di sistema offrono una resa di riserva mentre si caricano gli asset locali.
 
 ### Modello relazionale corrente
 
