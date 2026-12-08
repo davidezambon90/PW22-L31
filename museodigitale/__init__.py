@@ -1,0 +1,60 @@
+"""Configurazione e avvio di MuseoDigitale."""
+
+import os
+import sqlite3
+from pathlib import Path
+
+import click
+from flask import Flask
+from flask.cli import with_appcontext
+from sqlalchemy import URL, event
+
+from .modelli import db
+
+
+def _abilita_chiavi_esterne(connessione, _record):
+    """SQLite richiede l'attivazione delle chiavi esterne su ogni connessione."""
+    connessione.execute("PRAGMA foreign_keys = ON").close()
+
+
+def create_app(config=None):
+    """Configura Flask, il file SQLite e i comandi da terminale."""
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.from_mapping(
+        DATABASE_PATH=os.environ.get("DATABASE_PATH")
+        or str(Path(app.instance_path) / "museo.sqlite3"),
+        SQLITE_TIMEOUT=3.0,
+        SECRET_KEY=os.environ.get("SECRET_KEY"),
+        MAX_CONTENT_LENGTH=16 * 1024,
+    )
+    if config:
+        app.config.update(config)
+
+    percorso = Path(app.config["DATABASE_PATH"]).expanduser().resolve()
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    app.config["SQLALCHEMY_DATABASE_URI"] = URL.create("sqlite", database=str(percorso))
+    # Il driver lascia al servizio il controllo del BEGIN IMMEDIATE delle scritture.
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        "connect_args": {
+            "autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL,
+            "timeout": app.config["SQLITE_TIMEOUT"],
+        }
+    }
+
+    db.init_app(app)
+    with app.app_context():
+        event.listen(db.engine, "connect", _abilita_chiavi_esterne)
+
+    from .rotte import pagine
+
+    app.register_blueprint(pagine)
+    app.cli.add_command(inizializza_db)
+    return app
+
+
+@click.command("init-db")
+@with_appcontext
+def inizializza_db():
+    """Crea le tabelle mancanti a partire dai modelli."""
+    db.create_all()
+    click.echo("Schema SQLite inizializzato.")
