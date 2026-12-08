@@ -37,3 +37,10 @@ const valuta = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EU
 export function euro(centesimi) {
   return centesimi === null ? "—" : valuta.format(centesimi / 100);
 }
+
+
+/** Porta il campo modificabile in vista, rispettando la barra sticky del gestionale. */
+export function portaAlCampo(campo) {
+  campo.focus({ preventScroll: true });
+  campo.scrollIntoView({ block: "nearest", behavior: "instant" });
+}

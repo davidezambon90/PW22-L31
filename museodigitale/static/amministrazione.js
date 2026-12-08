@@ -1,10 +1,11 @@
 import { collegaInformazioni, collegaOrari, collegaPanoramica } from "./operativita.js";
-import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
+import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.js";
+import { collegaTariffe } from "./listino-admin.js";
 import { collegaGestione } from "./gestione.js";
 
 const API = "/api/admin";
 const elemento = (id) => document.getElementById(id);
-const viste = ["panoramica", "sessioni", "prenotazioni", "programmazioni", "esperienze", "guide", "mostre", "orari", "informazioni"];
+const viste = ["panoramica", "sessioni", "prenotazioni", "programmazioni", "esperienze", "guide", "mostre", "tariffe", "orari", "informazioni"];
 const formSessione = elemento("form-sessione");
 const formEsperienza = elemento("form-esperienza");
 const formRegola = elemento("form-regola");
@@ -44,16 +45,18 @@ function datiForm(form) {
 }
 
 function attivaVista(tipo) {
+  const contenuto = elemento("contenuto-admin");
+  const inFondo = contenuto.getBoundingClientRect().top < 0;
   for (const vista of viste) {
     elemento("vista-" + vista).hidden = vista !== tipo;
     document.querySelector('[data-vista="' + vista + '"]').setAttribute("aria-pressed", vista === tipo);
   }
-  // Le schede restano ferme: si riporta all’inizio solo la sezione aperta.
-  elemento("contenuto-admin").scrollTop = 0;
+  // Dopo il cambio di scheda scorre il documento, fino all’inizio del nuovo contenuto.
+  if (inFondo) contenuto.scrollIntoView({ block: "start", behavior: "instant" });
   const caricatori = {
     panoramica: caricaDashboard, prenotazioni: gestione.caricaPrenotazioni,
     guide: gestione.caricaGuide, mostre: gestione.caricaMostre,
-    orari: caricaOrari, informazioni: caricaInformazioni,
+    orari: caricaOrari, informazioni: caricaInformazioni, tariffe: caricaTariffe,
   };
   if (caricatori[tipo]) caricatori[tipo]();
   else caricaLista(tipo);
@@ -77,7 +80,7 @@ function impostaEsperienza(record) {
     for (const campo of ["titolo", "descrizione", "categoria", "durata_minuti", "capienza_predefinita"]) {
       formEsperienza.elements[campo].value = record[campo];
     }
-    formEsperienza.elements.titolo.focus();
+    portaAlCampo(formEsperienza.elements.titolo);
   }
 }
 
@@ -92,7 +95,7 @@ function impostaSessione(record) {
     formSessione.elements.capienza.value = record.capienza;
     formSessione.elements.durata_minuti.value = record.durata_minuti;
     formSessione.elements.guida_id.value = record.guida_id ?? "";
-    formSessione.elements.inizio_locale.focus();
+    portaAlCampo(formSessione.elements.inizio_locale);
   }
   mostraCampoGuida(formSessione, "sessione");
 }
@@ -119,7 +122,7 @@ function impostaRegola(record) {
     for (const casella of formRegola.querySelectorAll('[name="giorni_settimana"]')) {
       casella.checked = record.giorni_settimana.includes(Number(casella.value));
     }
-    formRegola.elements.frequenza.focus();
+    portaAlCampo(formRegola.elements.frequenza);
   }
   mostraCampiFrequenza();
   mostraCampoGuida(formRegola, "regola");
@@ -221,7 +224,7 @@ function voceEsperienza(visita) {
     formRegola.elements.visita_id.value = visita.id;
     mostraCampoGuida(formRegola, "regola");
     attivaVista("programmazioni");
-    formRegola.elements.frequenza.focus();
+    portaAlCampo(formRegola.elements.frequenza);
   }));
   return voce;
 }
@@ -300,7 +303,7 @@ async function caricaPrenotazioni(sessione) {
   const tabella = elemento("tabella-prenotazioni");
   elemento("sezione-prenotazioni").hidden = false;
   titolo.textContent = "Prenotazioni · " + sessione.titolo;
-  titolo.focus();
+  portaAlCampo(titolo);
   tabella.hidden = true;
   mostraEsito(stato, "Caricamento delle prenotazioni…");
   try {
@@ -467,6 +470,7 @@ async function inizializza() {
 }
 
 const caricaDashboard = collegaPanoramica(gestisciErrore);
+const caricaTariffe = collegaTariffe(scrivi, gestisciErrore);
 const caricaOrari = collegaOrari(scrivi, gestisciErrore);
 const caricaInformazioni = collegaInformazioni(scrivi, gestisciErrore);
 const gestione = collegaGestione({

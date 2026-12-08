@@ -16,8 +16,7 @@ const aggiornaCarosello = collegaCarosello(
   el("elenco-guidata"), el("controlli-guidate"), el("pagine-guidate"), el("guidate-indietro"), el("guidate-avanti"),
 );
 const modalitaCatalogo = ["autonoma", "guidata", "mostra"];
-const statiMostre = ["in_corso", "prossima", "archivio"];
-let listino = [];
+const listino = JSON.parse(el("listino-iniziale").textContent);
 let ricerca = new URLSearchParams();
 let percorso = "esperienze";
 let paginaGiorno = 1;
@@ -31,14 +30,13 @@ let versioneMostra = 0;
 let versioneQuote = 0;
 let attesaPreventivo;
 let prenotazioneInCorso = false;
-let requisitiFamiglia;
 
 function messaggio(errore) {
   return errore.stato ? errore.message : "Impossibile completare la richiesta. Riprova.";
 }
 
 function listinoModalita(modalita) {
-  return listino.filter((voce) => voce.modalita === modalita);
+  return listino.formule.filter((voce) => voce.modalita === modalita);
 }
 
 async function tutteLeEsperienze() {
@@ -55,6 +53,34 @@ async function tutteLeEsperienze() {
   return { elementi, categorie: risultato.categorie };
 }
 
+function presentaMostre(mostre, esperienze) {
+  const principale = el("mostra-principale");
+  const secondarie = el("mostre-secondarie");
+  const archivio = el("elenco-mostra-archivio");
+  for (const gruppo of [principale, secondarie, archivio]) gruppo.replaceChildren();
+
+  // Le date ISO permettono di ordinare senza dipendere dall’ordine del catalogo filtrato.
+  const attive = mostre.filter((voce) => voce.stato !== "archivio" && esperienze.has(voce.visita_id));
+  attive.sort((a, b) => Number(b.stato === "in_corso") - Number(a.stato === "in_corso")
+    || a.data_inizio.localeCompare(b.data_inizio) || a.id - b.id);
+
+  function aggiungi(periodo, destinazione) {
+    destinazione.append(creaScheda(esperienze.get(periodo.visita_id), {
+      tariffe: listinoModalita("mostra"), prenota: scegliVisita, periodo,
+      inEvidenza: destinazione === principale, dataSelezionata: ricerca.get("data"),
+    }));
+  }
+
+  attive.forEach((voce, indice) => aggiungi(voce, indice === 0 ? principale : secondarie));
+  [...mostre].reverse().filter((voce) => voce.stato === "archivio" && esperienze.has(voce.visita_id))
+    .forEach((voce) => aggiungi(voce, archivio));
+  principale.hidden = !principale.childElementCount;
+  secondarie.hidden = !secondarie.childElementCount;
+  el("mostre-archivio").hidden = !archivio.childElementCount;
+  el("link-archivio").hidden = el("mostre-archivio").hidden;
+  if (location.hash === "#mostre-archivio") el("mostre-archivio").open = true;
+}
+
 async function caricaEsperienze(versione) {
   const [risultato, mostre] = await Promise.all([tutteLeEsperienze(), richiesta("/api/mostre")]);
   if (versione !== versioneCatalogo) return;
@@ -63,31 +89,28 @@ async function caricaEsperienze(versione) {
   categoria.replaceChildren(new Option("Tutte le categorie", ""));
   for (const nome of risultato.categorie) categoria.add(new Option(nome, nome));
   categoria.value = precedente;
-  const periodi = new Map(mostre.map((mostra) => [mostra.visita_id, mostra]));
+  const esposizioni = new Map();
   for (const modalita of ["autonoma", "guidata"]) el("elenco-" + modalita).replaceChildren();
-  for (const stato of statiMostre) el("elenco-mostra-" + stato).replaceChildren();
-  // Le mostre condividono la card del catalogo. Il periodo decide in quale gruppo appaiono.
   for (const elemento of risultato.elementi) {
-    const periodo = periodi.get(elemento.id);
-    const destinazione = periodo ? "elenco-mostra-" + periodo.stato : "elenco-" + elemento.modalita;
-    if (elemento.modalita === "mostra" && !periodo) continue;
-    el(destinazione).append(creaScheda(elemento, {
-      tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita,
-      periodo, dataSelezionata: ricerca.get("data"),
-    }));
+    if (elemento.modalita === "mostra") {
+      esposizioni.set(elemento.id, elemento);
+    } else {
+      el("elenco-" + elemento.modalita).append(creaScheda(elemento, {
+        tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita, dataSelezionata: ricerca.get("data"),
+      }));
+    }
   }
-  for (const stato of statiMostre) {
-    el("mostre-" + stato).hidden = !el("elenco-mostra-" + stato).childElementCount;
-  }
+  presentaMostre(mostre, esposizioni);
   for (const modalita of modalitaCatalogo) {
     const vuota = !el("elenco-" + modalita).querySelector(".visita");
     el("catalogo-" + modalita).hidden = vuota;
     el("link-" + modalita).hidden = vuota;
   }
-  el("elenco-visite").hidden = !risultato.elementi.length;
+  const haRisultati = Boolean(el("elenco-visite").querySelector(".visita"));
+  el("elenco-visite").hidden = !haRisultati;
   el("elenco-guidata").scrollLeft = 0;
   aggiornaCarosello();
-  mostraEsito(el("stato-visite"), risultato.elementi.length ? "" : "Nessuna esperienza corrisponde alla ricerca.");
+  mostraEsito(el("stato-visite"), haRisultati ? "" : "Nessuna esperienza corrisponde alla ricerca.");
 }
 
 async function caricaGiorno(versione, pagina) {
@@ -264,7 +287,7 @@ function aggiornaPartecipanti() {
   el("qty-intero").labels[0].textContent = soloMostra ? "Biglietto mostra" : "Intero";
   const quantita = quantitaTariffe();
   const posti = Object.values(quantita).reduce((somma, numero) => somma + (numero || 0), 0);
-  famiglia.disabled = soloMostra || !(quantita.intero >= requisitiFamiglia.intero && quantita.junior >= requisitiFamiglia.junior);
+  famiglia.disabled = soloMostra || !(quantita.intero >= listino.famiglia.intero && quantita.junior >= listino.famiglia.junior);
   if (famiglia.disabled) famiglia.checked = false;
   el("campo-famiglia").hidden = soloMostra;
   el("limite-partecipanti").textContent = posti + " partecipanti selezionati · fino a " + postiDisponibili() + " posti";
@@ -292,7 +315,7 @@ async function aggiornaFormula() {
   const versione = ++versioneMostra;
   invalidaQuote();
   if (!sessioneScelta) return;
-  const policy = listino.find((voce) => voce.id === formula.value);
+  const policy = listino.formule.find((voce) => voce.id === formula.value);
   const sceltaPrima = mostra.value;
   mostra.replaceChildren(new Option("Seleziona una fascia", ""));
   el("campo-mostra").hidden = !policy.combinata;
@@ -337,7 +360,7 @@ function selezionaMostra() {
 }
 
 function datiPreventivo() {
-  const policy = listino.find((voce) => voce.id === formula.value);
+  const policy = listino.formule.find((voce) => voce.id === formula.value);
   const dati = {
     sessione_id: sessioneScelta.id, formula: formula.value,
     quantita_tariffe: quantitaTariffe(), famiglia: famiglia.checked,
@@ -377,7 +400,7 @@ async function calcola() {
   try {
     const risposta = await richiesta("/api/preventivo", { metodo: "POST", dati });
     if (versione !== versioneQuote) return;
-    quote = { ...dati, totale_cent: risposta.totale_cent };
+    quote = { ...dati, totale_cent: risposta.totale_cent, riferimento_preventivo: risposta.riferimento_preventivo };
     el("servizi-preventivo").textContent = descriviRiepilogo(risposta).join(" · ");
     mostraTariffe(el("righe-preventivo"), risposta.dettaglio_tariffe);
     el("totale-preventivo").textContent = "Totale da pagare in loco " + euro(risposta.totale_cent);
@@ -413,7 +436,7 @@ async function prenota(evento) {
     mostraEsito(el("stato-prenota"), messaggio(errore), true);
     if (errore.codice === "totale_modificato") {
       await calcola();
-      if (quote) mostraEsito(el("stato-prenota"), "Il totale è cambiato. Controlla il riepilogo aggiornato prima di confermare.");
+      if (quote) mostraEsito(el("stato-prenota"), "Il listino è cambiato. Controlla il riepilogo aggiornato e conferma di nuovo.");
     } else if (errore.stato === 409) await caricaFasce();
   } finally {
     prenotazioneInCorso = false;
@@ -482,9 +505,12 @@ el("copia-codice").addEventListener("click", async () => {
   }
 });
 
-richiesta("/api/listino").then((dati) => {
-  listino = dati.formule;
-  requisitiFamiglia = dati.famiglia;
-  el("prezzo-audioguida").textContent = euro(dati.prezzo_audioguida_cent).replace(",00", "");
-  caricaCatalogo();
-}).catch((errore) => mostraEsito(el("stato-visite"), messaggio(errore), true));
+el("link-archivio").addEventListener("click", () => { el("mostre-archivio").open = true; });
+el("esplora-dal-menu").addEventListener("click", () => {
+  if (percorso !== "esperienze") cambiaPercorso("esperienze");
+});
+el("prenota-dal-menu").addEventListener("click", () => {
+  if (percorso !== "giorno") cambiaPercorso("giorno");
+});
+el("prezzo-audioguida").textContent = euro(listino.prezzo_audioguida_cent).replace(",00", "");
+caricaCatalogo();

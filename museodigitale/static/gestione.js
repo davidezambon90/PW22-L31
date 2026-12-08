@@ -1,4 +1,4 @@
-import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
+import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
 const API = "/api/admin";
@@ -26,7 +26,7 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
         for (const campo of form.elements) {
           if (campo.name && record[campo.name] !== undefined) campo.value = String(record[campo.name]);
         }
-        form.elements[titolo].focus();
+        portaAlCampo(form.elements[titolo]);
       }
       invia.textContent = record ? "Salva " + nome : "Crea " + nome;
       ripristina.hidden = !record;

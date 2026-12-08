@@ -26,11 +26,12 @@
       <button type="button" data-vista="esperienze" aria-pressed="false">Esperienze</button>
       <button type="button" data-vista="guide" aria-pressed="false">Guide</button>
       <button type="button" data-vista="mostre" aria-pressed="false">Mostre temporanee</button>
+      <button type="button" data-vista="tariffe" aria-pressed="false">Tariffe</button>
       <button type="button" data-vista="orari" aria-pressed="false">Orari del museo</button>
       <button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>
     </nav>
 
-    <div class="contenuto-admin" id="contenuto-admin" tabindex="0" role="region" aria-label="Contenuto dell’amministrazione">
+    <div class="contenuto-admin" id="contenuto-admin">
 
     <section id="vista-panoramica" aria-labelledby="titolo-panoramica">
       <div class="scheda pannello-admin pannello-filtri">
@@ -123,6 +124,7 @@
       <div class="gestione">
         <div class="scheda">
           <h2 id="titolo-esperienze">Tipi di visita</h2>
+          <p class="nota descrizione-gestione">Gestisci i percorsi della collezione e delle visite guidate.</p>
           <p id="stato-esperienze" class="esito" role="status"></p>
           <ul id="lista-esperienze" class="lista-gestione"></ul>
           <div class="paginazione" id="pagine-esperienze" hidden>
@@ -237,6 +239,7 @@
       <div class="gestione">
         <div class="scheda">
           <h2 id="titolo-guide">Guide</h2>
+          <p class="nota descrizione-gestione">Aggiorna i nominativi e la disponibilità delle guide.</p>
           <p id="stato-guide" class="esito" role="status"></p>
           <ul id="lista-guide" class="lista-gestione"></ul>
         </div>
@@ -255,6 +258,7 @@
       <div class="gestione">
         <div class="scheda">
           <h2 id="titolo-mostre-admin">Mostre temporanee</h2>
+          <p class="nota descrizione-gestione">Gestisci le esposizioni e il calendario della sala temporanea.</p>
           <p id="stato-mostre" class="esito" role="status"></p>
           <ul id="lista-mostre" class="lista-gestione"></ul>
         </div>
@@ -271,6 +275,39 @@
             <div class="azioni"><button type="submit">Crea mostra</button><button type="button" id="ripristina-mostra" class="bordo" hidden>Annulla modifica</button></div>
           </form>
           <p id="esito-mostra" class="esito" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="vista-tariffe" aria-labelledby="titolo-tariffe" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-tariffe">Tariffe</h2>
+          <p class="nota descrizione-gestione">Consulta i prezzi in uso. Le modifiche si applicano ai nuovi preventivi.</p>
+          <p id="stato-tariffe" class="esito" role="status" hidden></p>
+          <ul id="lista-tariffe" class="lista-gestione"></ul>
+          <template id="modello-tariffa">
+            <li>
+              <div><h3></h3><p></p></div>
+              <div class="azioni"><span class="importo-voce"></span><button type="button" class="bordo">Modifica</button></div>
+            </li>
+          </template>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-tariffa" tabindex="-1">Modifica tariffa</h2>
+          <p id="descrizione-tariffa" class="nota descrizione-gestione">Scegli una voce dall’elenco.</p>
+          <form id="form-tariffa" hidden>
+            <div class="campo">
+              <label for="importo-tariffa">Importo in euro</label>
+              <input id="importo-tariffa" name="importo" type="number" step="0.01" required aria-describedby="istruzioni-importo">
+              <small id="istruzioni-importo"></small>
+            </div>
+            <div class="azioni">
+              <button type="submit">Salva importo</button>
+              <button type="button" class="bordo" id="annulla-tariffa">Annulla</button>
+            </div>
+          </form>
+          <p id="esito-tariffa" class="esito" role="status" hidden></p>
         </div>
       </div>
     </section>

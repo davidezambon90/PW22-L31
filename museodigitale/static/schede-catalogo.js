@@ -6,6 +6,13 @@ const dataItaliana = new Intl.DateTimeFormat("it-IT", {
 const oraItaliana = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
 });
+const dataBreve = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome", day: "numeric", month: "short", year: "numeric",
+});
+const fasciaBreve = new Intl.DateTimeFormat("it-IT", {
+  timeZone: "Europe/Rome", dateStyle: "medium", timeStyle: "short",
+});
+const stati = { in_corso: "In corso", prossima: "Prossimamente", archivio: "Archivio" };
 const etichette = { autonoma: "Visita autonoma", guidata: "Visita guidata", mostra: "Mostra temporanea" };
 
 export function dataLeggibile(valore) {
@@ -22,17 +29,18 @@ export function disponibilita(sessione) {
 }
 
 /** Costruisce la stessa card per le esperienze e per gli orari di un giorno. */
-export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, periodo, dataSelezionata }) {
+export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, periodo, dataSelezionata, inEvidenza = false }) {
   const frammento = document.getElementById("modello-visita").content.cloneNode(true);
   const { modalita, titolo, categoria } = elemento;
   const mostra = modalita === "mostra";
   const durata = elemento.durata_minuti + " min" + (modalita === "autonoma" ? " indicativi" : "");
   const etichetta = etichette[modalita];
-  frammento.querySelector("article").classList.add("visita-" + modalita);
+  const scheda = frammento.querySelector("article");
+  scheda.classList.add("visita-" + modalita);
   frammento.querySelector('[data-icona="' + modalita + '"]').removeAttribute("hidden");
   frammento.querySelector("h3").textContent = titolo;
   frammento.querySelector(".categoria-visita").textContent =
-    perGiorno || mostra || categoria === etichetta ? etichetta : etichetta + " · " + categoria;
+    etichetta + (periodo ? " · " + stati[periodo.stato] : perGiorno || mostra || categoria === etichetta ? "" : " · " + categoria);
   frammento.querySelector(".descrizione").textContent = perGiorno
     ? [ora(elemento), mostra ? "" : durata, disponibilita(elemento)].filter(Boolean).join(" · ")
     : elemento.descrizione;
@@ -46,7 +54,7 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
     ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
       .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent) + unita).join(" · ")
     : [mostra ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + unita].filter(Boolean).join(" · ");
-  if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata);
+  if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata, mostra);
 
   const pulsante = frammento.querySelector(".scegli");
   if (perGiorno) {
@@ -55,24 +63,45 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
   }
   pulsante.setAttribute("aria-label", (perGiorno ? "Prenota " : "Scopri gli orari per ") + titolo);
   pulsante.addEventListener("click", () => prenota(elemento, perGiorno ? elemento : null));
+  if (inEvidenza) presentaInEvidenza(scheda, periodo);
   return frammento;
 }
 
 function indicaPeriodo(scheda, periodo) {
   if (!periodo) return;
   const date = scheda.querySelector(".periodo-mostra");
-  date.textContent = "Dal " + dataLeggibile(periodo.data_inizio) + " al " + dataLeggibile(periodo.data_fine);
+  const inizio = new Date(periodo.data_inizio + "T12:00:00Z");
+  const fine = new Date(periodo.data_fine + "T12:00:00Z");
+  date.textContent = dataBreve.formatRange(inizio, fine);
   date.hidden = false;
 }
 
 /** Usa la fascia individuata dal server, che privilegia gli orari con posti liberi. */
-function indicaProssimaFascia(scheda, prossima, dataSelezionata) {
+function indicaProssimaFascia(scheda, prossima, dataSelezionata, mostra) {
   const nota = scheda.querySelector(".prossima-visita");
   if (prossima) {
     const prefisso = dataSelezionata ? "Fascia del giorno · " : prossima.disponibilita ? "Prossima disponibilità · " : "Prossima fascia · ";
-    nota.textContent = prefisso + formatoData.format(new Date(prossima.inizio_utc)) + " · " + disponibilita(prossima);
+    const data = (mostra ? fasciaBreve : formatoData).format(new Date(prossima.inizio_utc));
+    nota.textContent = prefisso + data + " · " + disponibilita(prossima);
   } else {
     nota.textContent = dataSelezionata ? "Nessuna fascia per il giorno selezionato." : "Nessuna fascia futura in programma.";
   }
   nota.hidden = false;
+}
+
+
+/** La mostra principale riusa la card e accosta il testo a una sola illustrazione. */
+function presentaInEvidenza(scheda, periodo) {
+  scheda.classList.add("mostra-principale");
+  const corpo = document.createElement("div");
+  corpo.className = "corpo-mostra";
+  corpo.append(...scheda.childNodes);
+  const figura = document.createElement("div");
+  figura.className = "mostra-figura";
+  if (periodo.illustrazione === "carta") {
+    figura.append(document.getElementById("illustrazione-mostra").content.cloneNode(true));
+  } else {
+    figura.setAttribute("aria-hidden", "true");
+  }
+  scheda.append(corpo, figura);
 }

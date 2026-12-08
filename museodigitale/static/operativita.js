@@ -25,7 +25,10 @@ export function collegaPanoramica(gestisciErrore) {
       const dati = await richiesta(API + "/dashboard?" + new URLSearchParams(new FormData(filtri)));
       if (versione !== progressivo) return;
       for (const chiave of interi) el(chiave).textContent = dati[chiave].toLocaleString("it-IT");
-      el("totale_previsto_cent").textContent = euro(dati.totale_previsto_cent);
+      const totale = el("totale_previsto_cent");
+      totale.textContent = euro(dati.totale_previsto_cent);
+      totale.style.setProperty("--caratteri-importo", totale.textContent.length);
+      totale.parentElement.classList.toggle("importo-lungo", totale.textContent.length > 16);
       el("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
       el("tasso_occupazione").textContent = dati.tasso_occupazione === null ? "—"
         : (dati.tasso_occupazione / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });

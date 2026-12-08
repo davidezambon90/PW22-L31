@@ -1,7 +1,7 @@
 const testata = document.querySelector(".pagina-pubblica .testata");
 const menu = testata.querySelector(".menu-pubblico");
 const nav = testata.querySelector(".nav-pubblica");
-const mobile = matchMedia("(max-width: 1100px)");
+const mobile = matchMedia("(max-width: 760px)");
 let riferimento = scrollY;
 
 function menuAperto() {

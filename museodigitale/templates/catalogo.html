@@ -4,6 +4,7 @@
   {{ '−' if cent < 0 else '' }}{{ '%d,%02d €'|format((cent|abs) // 100, (cent|abs) % 100) }}
 {%- endmacro %}
 {% block script %}
+  <script id="listino-iniziale" type="application/json">{{ listino|tojson }}</script>
   <script type="module" src="{{ url_for('static', filename='catalogo.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='contatti.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='navigazione.js') }}"></script>
@@ -12,17 +13,10 @@
   <button class="bordo menu-pubblico" type="button" aria-expanded="false" aria-controls="nav-pubblica" hidden>Menu</button>
   <nav class="nav-pubblica" id="nav-pubblica" aria-label="Navigazione principale">
     <a href="#museo">Il museo</a>
-    <a href="#visite">Visite</a>
-    <a href="#biglietti">Biglietti e tariffe</a>
-    <a href="#prima-di-salpare">Prima di salpare</a>
-    <a href="#orari-contatti">Orari e contatti</a>
-    <a href="#richiedi-informazioni">Informazioni</a>
-    <a href="#annulla">Annulla prenotazione</a>
+    <a href="#visite" id="esplora-dal-menu">Esplora</a>
+    <a href="#biglietti">Organizza la visita</a>
   </nav>
-  <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
-    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 19v-2a7 5 0 0 1 14 0v2"/></svg>
-    <span>Amministrazione</span>
-  </a>
+  <a class="pulsante prenota-link" id="prenota-dal-menu" href="#percorso-giorno">Prenota</a>
 {% endblock %}
 {% block contenuto %}
   <section class="eroe" aria-labelledby="titolo-eroe">
@@ -82,6 +76,7 @@
           <a href="#catalogo-autonoma" id="link-autonoma">Collezione permanente</a>
           <a href="#catalogo-guidata" id="link-guidata">Visite guidate</a>
           <a href="#catalogo-mostra" id="link-mostra">Mostre temporanee</a>
+          <a href="#mostre-archivio" id="link-archivio" hidden>Archivio mostre</a>
         </nav>
         <section class="sezione-catalogo" aria-labelledby="titolo-permanente" id="catalogo-autonoma">
           <h3 id="titolo-permanente">Collezione permanente</h3>
@@ -104,15 +99,9 @@
           <h3 id="titolo-mostre">Mostre temporanee</h3>
           <p>Prenota un ingresso alla mostra oppure abbinalo al museo.</p>
           <div id="elenco-mostra">
-            <section class="gruppo-mostre" id="mostre-in_corso" aria-labelledby="titolo-mostre-corso" hidden>
-              <h4 id="titolo-mostre-corso">In corso</h4>
-              <div class="griglia-visite" id="elenco-mostra-in_corso"></div>
-            </section>
-            <section class="gruppo-mostre" id="mostre-prossima" aria-labelledby="titolo-mostre-prossime" hidden>
-              <h4 id="titolo-mostre-prossime">Prossimamente</h4>
-              <div class="griglia-visite" id="elenco-mostra-prossima"></div>
-            </section>
-            <details class="gruppo-mostre archivio-mostre" id="mostre-archivio" hidden>
+            <div id="mostra-principale" hidden></div>
+            <div class="griglia-visite mostre-secondarie" id="mostre-secondarie" hidden></div>
+            <details class="archivio-mostre" id="mostre-archivio" hidden>
               <summary>Archivio mostre</summary>
               <div class="griglia-visite" id="elenco-mostra-archivio"></div>
             </details>
@@ -121,6 +110,10 @@
       </div>
       <div id="elenco-giorno" class="griglia-visite" hidden></div>
       <button id="altre-del-giorno" class="bordo altre-visite" type="button" hidden>Mostra altri orari</button>
+      <template id="illustrazione-mostra">
+        <img src="{{ url_for('static', filename='media/carta-nautica.webp') }}" width="1200" height="800"
+             loading="lazy" alt="Carta nautica con uno strumento di navigazione in ottone">
+      </template>
       <template id="modello-visita">
         <article class="scheda visita">
           <div class="testa-visita">
@@ -225,6 +218,12 @@
       </div>
       <p>Pagamento in loco. Le tariffe sono dimostrative e il personale verifica i requisiti alla biglietteria.</p>
     </div>
+    <nav class="indice-servizi" aria-label="Organizza la visita">
+      <a href="#orari-contatti">Orari e contatti</a>
+      <a href="#prima-di-salpare">Prima di salpare</a>
+      <a href="#servizi-museo">Caffè e Wi-Fi</a>
+      <a href="#richiedi-informazioni">Richiedi informazioni</a>
+    </nav>
     <div class="griglia-biglietteria">
       <div class="scheda pannello-admin">
         <h3>Ingresso alla collezione</h3>
