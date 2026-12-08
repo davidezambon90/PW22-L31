@@ -55,6 +55,7 @@ def create_app(config=None):
         event.listen(db.engine, "connect", _abilita_chiavi_esterne)
 
     from .autenticazione import crea_admin
+    from .dimostrazione import carica_demo
     from .rotte import api, pagine
 
     app.register_blueprint(pagine)
@@ -62,6 +63,7 @@ def create_app(config=None):
     app.cli.add_command(inizializza_db)
     app.cli.add_command(migra_db)
     app.cli.add_command(crea_admin)
+    app.cli.add_command(carica_demo)
     return app
 
 
