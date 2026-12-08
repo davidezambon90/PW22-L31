@@ -12,6 +12,8 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
   const caricatori = configurazioni.map(({ nome, rotta, titolo, aggiorna }) => {
     const form = el("form-" + nome);
     const esito = el("esito-" + nome);
+    const intestazioneEditor = el("titolo-editor-" + nome);
+    const titoloNuovo = intestazioneEditor.textContent;
     const invia = form.querySelector('button[type="submit"]');
     const ripristina = el("ripristina-" + nome);
     let id = null;
@@ -19,6 +21,7 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
     function imposta(record) {
       id = record?.id ?? null;
       form.reset();
+      intestazioneEditor.textContent = record ? "Modifica " + nome : titoloNuovo;
       if (record) {
         for (const campo of form.elements) {
           if (campo.name && record[campo.name] !== undefined) campo.value = String(record[campo.name]);

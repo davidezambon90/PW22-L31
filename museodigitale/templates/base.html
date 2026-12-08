@@ -21,6 +21,7 @@
     </div>
   </header>
   <main id="contenuto">{% block contenuto %}{% endblock %}</main>
+  {% block footer %}
   <footer class="piè-pagina">
     <div class="contenitore piede">
       <div>
@@ -38,5 +39,6 @@
       <p class="nota-legale">Museo immaginario sviluppato con MuseoDigitale<br>Project Work universitario PW22 · Corso L-31</p>
     </div>
   </footer>
+  {% endblock %}
 </body>
 </html>

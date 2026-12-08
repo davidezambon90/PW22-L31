@@ -48,6 +48,8 @@ function attivaVista(tipo) {
     elemento("vista-" + vista).hidden = vista !== tipo;
     document.querySelector('[data-vista="' + vista + '"]').setAttribute("aria-pressed", vista === tipo);
   }
+  // Le schede restano ferme: si riporta all’inizio solo la sezione aperta.
+  elemento("contenuto-admin").scrollTop = 0;
   const caricatori = {
     panoramica: caricaDashboard, prenotazioni: gestione.caricaPrenotazioni,
     guide: gestione.caricaGuide, mostre: gestione.caricaMostre,

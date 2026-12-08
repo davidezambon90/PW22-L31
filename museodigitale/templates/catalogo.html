@@ -8,6 +8,7 @@
     <a href="#museo">Il museo</a>
     <a href="#visite">Visite</a>
     <a href="#orari-contatti">Orari e contatti</a>
+    <a href="#richiedi-informazioni">Informazioni</a>
     <a href="#annulla">Annulla prenotazione</a>
   </nav>
   <a class="pulsante bordo accesso-link" href="{{ url_for('pagine.amministrazione') }}">
@@ -69,6 +70,11 @@
       <p id="mostre-del-giorno" class="esito" hidden></p>
       <p id="stato-visite" class="esito" role="status">Caricamento delle visite…</p>
       <div id="elenco-visite">
+        <nav class="indice-catalogo" aria-label="Sezioni del catalogo">
+          <a href="#catalogo-autonoma" id="link-autonoma">Collezione permanente</a>
+          <a href="#catalogo-guidata" id="link-guidata">Visite guidate</a>
+          <a href="#catalogo-mostra" id="link-mostra">Mostre temporanee</a>
+        </nav>
         <section class="sezione-catalogo" aria-labelledby="titolo-permanente" id="catalogo-autonoma">
           <h3 id="titolo-permanente">Collezione permanente</h3>
           <p>Visita la collezione al tuo ritmo. Puoi ritirare un’audioguida fisica in biglietteria.</p>
@@ -77,11 +83,13 @@
         <section class="sezione-catalogo" aria-labelledby="titolo-guidate" id="catalogo-guidata">
           <h3 id="titolo-guidate">Visite guidate</h3>
           <p>Percorsi tematici con una guida del museo.</p>
-          <div id="elenco-guidata" class="carosello-guidate" tabindex="0" role="region" aria-label="Carosello delle visite guidate"></div>
-          <div class="controlli-carosello" id="controlli-guidate" hidden>
-            <button type="button" class="bordo" id="guidate-indietro" aria-label="Pagina precedente delle visite guidate">←</button>
+          <div class="cornice-carosello">
+            <button type="button" class="bordo freccia-carosello" id="guidate-indietro" aria-label="Pagina precedente delle visite guidate" hidden>←</button>
+            <div id="elenco-guidata" class="carosello-guidate" tabindex="0" role="region" aria-label="Carosello delle visite guidate"></div>
+            <button type="button" class="bordo freccia-carosello" id="guidate-avanti" aria-label="Pagina successiva delle visite guidate" hidden>→</button>
+          </div>
+          <div id="controlli-guidate" hidden>
             <div class="pagine-carosello" id="pagine-guidate" role="group" aria-label="Pagine delle visite guidate"></div>
-            <button type="button" class="bordo" id="guidate-avanti" aria-label="Pagina successiva delle visite guidate">→</button>
           </div>
         </section>
         <section class="sezione-catalogo" aria-labelledby="titolo-mostre" id="catalogo-mostra">
@@ -94,13 +102,15 @@
       <button id="altre-del-giorno" class="bordo altre-visite" type="button" hidden>Mostra altri orari</button>
       <template id="modello-visita">
         <article class="scheda visita">
-          <img class="immagine-mostra" src="{{ url_for('static', filename='media/carta-nautica.webp') }}" width="1200" height="800" loading="lazy" alt="" hidden>
           <div class="testa-visita">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2Z"/></svg>
+            <svg data-icona="autonoma" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M3 9 12 4l9 5ZM4 20h16M7 11v6m5-6v6m5-6v6"/></svg>
+            <svg data-icona="guidata" aria-hidden="true" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.2 5.2-5.2 2.2 2.2-5.2Z"/></svg>
+            <svg data-icona="mostra" aria-hidden="true" viewBox="0 0 24 24" hidden><rect x="3" y="5" width="18" height="14" rx="1"/><circle cx="9" cy="10" r="1"/><path d="m6 16 3-3 2 2 4-4 3 3"/></svg>
             <span class="categoria-visita"></span>
           </div>
           <h3></h3>
           <p class="descrizione"></p>
+          <p class="periodo-mostra nota" hidden></p>
           <p class="prossima-visita nota" hidden></p>
           <div class="azioni">
             <span class="durata-visita"></span>
@@ -169,21 +179,6 @@
     </div>
   </section>
 
-  <section class="contenitore sezione-annulla" id="annulla" aria-labelledby="titolo-annulla">
-    <div>
-      <p class="soprattitolo"><span></span> Prenotazioni</p>
-      <h2 id="titolo-annulla">Annulla una prenotazione</h2>
-      <p>Usa il codice ricevuto e la stessa email della prenotazione. Puoi annullare fino all’inizio della visita.</p>
-    </div>
-    <div class="scheda">
-      <form id="form-annulla" method="post">
-        <div class="campo"><label for="codice-annulla">Codice di prenotazione</label><input id="codice-annulla" name="codice" minlength="22" maxlength="22" required></div>
-        <div class="campo"><label for="email-annulla">Email usata per prenotare</label><input id="email-annulla" name="email" type="email" autocomplete="email" maxlength="254" required></div>
-        <button type="submit" class="bordo">Annulla prenotazione</button>
-      </form>
-      <p id="stato-annulla" class="esito" role="status" hidden></p>
-    </div>
-  </section>
   <section class="fascia-catalogo" id="orari-contatti" aria-labelledby="titolo-orari-contatti">
     <div class="contenitore griglia-prenotazione">
       <div>
@@ -194,8 +189,8 @@
         <p id="stato-orari-pubblici" class="esito" role="status"></p>
         <a class="pulsante bordo" href="#visite">Prenota una visita</a>
       </div>
-      <div class="scheda pannello-admin">
-        <h3>Richiedi informazioni</h3>
+      <section class="scheda pannello-admin" id="richiedi-informazioni" aria-labelledby="titolo-richiesta">
+        <h3 id="titolo-richiesta">Richiedi informazioni</h3>
         <form id="form-informazioni" method="post">
           <div class="campo"><label for="info-nome">Nome e cognome</label><input id="info-nome" name="nome" autocomplete="name" maxlength="120" required></div>
           <div class="campo"><label for="info-email">Email</label><input id="info-email" name="email" autocomplete="email" type="email" maxlength="254" required></div>
@@ -212,7 +207,23 @@
           <button type="submit" aria-describedby="nota-info">Invia richiesta</button>
         </form>
         <p id="esito-informazioni" class="esito" role="status" hidden></p>
-      </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="contenitore sezione-annulla" id="annulla" aria-labelledby="titolo-annulla">
+    <div>
+      <p class="soprattitolo"><span></span> Prenotazioni</p>
+      <h2 id="titolo-annulla">Annulla una prenotazione</h2>
+      <p>Usa il codice ricevuto e la stessa email della prenotazione. Puoi annullare fino all’inizio della visita.</p>
+    </div>
+    <div class="scheda">
+      <form id="form-annulla" method="post">
+        <div class="campo"><label for="codice-annulla">Codice di prenotazione</label><input id="codice-annulla" name="codice" minlength="22" maxlength="22" required></div>
+        <div class="campo"><label for="email-annulla">Email usata per prenotare</label><input id="email-annulla" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+        <button type="submit" class="bordo">Annulla prenotazione</button>
+      </form>
+      <p id="stato-annulla" class="esito" role="status" hidden></p>
     </div>
   </section>
 {% endblock %}

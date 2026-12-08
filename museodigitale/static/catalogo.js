@@ -1,4 +1,5 @@
 import { collegaCarosello } from "./carosello.js";
+import { creaScheda, dataLeggibile, disponibilita, ora } from "./schede-catalogo.js";
 import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -10,18 +11,10 @@ const formula = el("formula");
 const mostra = el("fascia-mostra");
 const posti = form.elements.posti;
 const audioguide = form.elements.audioguide;
-const dataItaliana = new Intl.DateTimeFormat("it-IT", {
-  timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", year: "numeric",
-});
-const oraItaliana = new Intl.DateTimeFormat("it-IT", {
-  timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit",
-});
 const aggiornaCarosello = collegaCarosello(
   el("elenco-guidata"), el("controlli-guidate"), el("pagine-guidate"), el("guidate-indietro"), el("guidate-avanti"),
 );
 const modalitaCatalogo = ["autonoma", "guidata", "mostra"];
-const etichette = { autonoma: "Visita autonoma", guidata: "Visita guidata", mostra: "Mostra temporanea" };
-
 let listino = [];
 let ricerca = new URLSearchParams();
 let percorso = "esperienze";
@@ -35,68 +28,12 @@ let versioneFasce = 0;
 let versioneMostra = 0;
 let versioneQuote = 0;
 
-function dataLeggibile(valore) {
-  return dataItaliana.format(new Date(valore + "T12:00:00Z"));
-}
-
-function ora(sessione) {
-  return oraItaliana.format(new Date(sessione.inizio_utc));
-}
-
-function disponibilita(sessione) {
-  if (!sessione.disponibilita) return "Esaurita";
-  return sessione.disponibilita + (sessione.disponibilita === 1 ? " posto disponibile" : " posti disponibili");
-}
-
 function messaggio(errore) {
   return errore.stato ? errore.message : "Impossibile completare la richiesta. Riprova.";
 }
 
 function listinoModalita(modalita) {
   return listino.filter((voce) => voce.modalita === modalita);
-}
-
-/** Presenta tariffe e disponibilità prodotte dal server, anche nel percorso per giorno. */
-function aggiungiScheda(elemento, perGiorno, periodoMostra) {
-  const frammento = el("modello-visita").content.cloneNode(true);
-  frammento.querySelector("article").classList.add("visita-" + elemento.modalita);
-  frammento.querySelector("h3").textContent = elemento.titolo;
-  const durata = elemento.durata_minuti + " min" + (elemento.modalita === "autonoma" ? " indicativi" : "");
-  frammento.querySelector(".descrizione").textContent = perGiorno
-    ? [ora(elemento), elemento.modalita === "mostra" ? "" : durata, disponibilita(elemento)].filter(Boolean).join(" · ")
-    : elemento.descrizione;
-  frammento.querySelector(".categoria-visita").textContent = perGiorno ? etichette[elemento.modalita]
-    : etichette[elemento.modalita] + (elemento.categoria === etichette[elemento.modalita] ? "" : " · " + elemento.categoria);
-  const tariffe = listinoModalita(elemento.modalita);
-  frammento.querySelector(".durata-visita").textContent = perGiorno
-    ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
-      .map((voce) => voce.etichetta + " " + euro(voce.prezzo_persona_cent)).join(" · ")
-    : [elemento.modalita === "mostra" ? "" : durata, euro(tariffe[0].prezzo_persona_cent) + " a persona"].filter(Boolean).join(" · ");
-  if (!perGiorno) indicazioniEsperienza(frammento, elemento, periodoMostra);
-  const pulsante = frammento.querySelector(".scegli");
-  if (perGiorno) {
-    pulsante.textContent = "Prenota";
-    pulsante.disabled = !elemento.disponibilita;
-  }
-  pulsante.setAttribute("aria-label", (perGiorno ? "Prenota " : "Scopri gli orari per ") + elemento.titolo);
-  pulsante.addEventListener("click", () => scegliVisita(elemento, perGiorno ? elemento : null));
-  el(perGiorno ? "elenco-giorno" : "elenco-" + elemento.modalita).append(frammento);
-}
-
-function indicazioniEsperienza(frammento, elemento, periodo) {
-  const nota = frammento.querySelector(".prossima-visita");
-  const prossima = elemento.prossima;
-  const dettagli = [];
-  if (periodo) {
-    frammento.querySelector(".immagine-mostra").hidden = false;
-    dettagli.push("Dal " + dataLeggibile(periodo.data_inizio) + " al " + dataLeggibile(periodo.data_fine));
-  }
-  if (prossima) {
-    if (ricerca.get("data") && prossima.disponibilita) dettagli.push("Disponibile il giorno selezionato");
-    dettagli.push(formatoData.format(new Date(prossima.inizio_utc)) + " · " + disponibilita(prossima));
-  } else dettagli.push("Nessuna fascia futura in programma.");
-  nota.textContent = dettagli.join(" · ");
-  nota.hidden = false;
 }
 
 async function tutteLeEsperienze() {
@@ -123,8 +60,18 @@ async function caricaEsperienze(versione) {
   categoria.value = precedente;
   const periodi = new Map(mostre.map((mostra) => [mostra.visita_id, mostra]));
   for (const modalita of modalitaCatalogo) el("elenco-" + modalita).replaceChildren();
-  for (const elemento of risultato.elementi) aggiungiScheda(elemento, false, periodi.get(elemento.id));
-  for (const modalita of modalitaCatalogo) el("catalogo-" + modalita).hidden = !el("elenco-" + modalita).childElementCount;
+  for (const elemento of risultato.elementi) {
+    el("elenco-" + elemento.modalita).append(creaScheda(elemento, {
+      tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita,
+      periodo: periodi.get(elemento.id), dataSelezionata: ricerca.get("data"),
+    }));
+  }
+  for (const modalita of modalitaCatalogo) {
+    const vuota = !el("elenco-" + modalita).childElementCount;
+    el("catalogo-" + modalita).hidden = vuota;
+    el("link-" + modalita).hidden = vuota;
+  }
+  el("elenco-visite").hidden = !risultato.elementi.length;
   el("elenco-guidata").scrollLeft = 0;
   aggiornaCarosello();
   mostraEsito(el("stato-visite"), risultato.elementi.length ? "" : "Nessuna esperienza corrisponde alla ricerca.");
@@ -145,7 +92,11 @@ async function caricaGiorno(versione, pagina) {
     if (versione !== versioneCatalogo) return;
     if (mostre) mostraEsito(el("mostre-del-giorno"), mostre.length ? "Mostra aperta: " + mostre[0].titolo : "");
     paginaGiorno = pagina;
-    risultato.elementi.forEach((elemento) => aggiungiScheda(elemento, true));
+    for (const elemento of risultato.elementi) {
+      elenco.append(creaScheda(elemento, {
+        tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita, perGiorno: true,
+      }));
+    }
     altre.hidden = !risultato.ha_altre;
     mostraEsito(el("stato-visite"), elenco.childElementCount ? "" : "Nessun orario per il giorno selezionato.");
   } finally {

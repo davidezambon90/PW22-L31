@@ -16,6 +16,7 @@ def _screenshot(pagina, cartella, nome, selettore=None, *, pagina_intera=False):
     if cartella is None:
         return
     pagina.evaluate("document.fonts.ready")
+    pagina.mouse.move(0, 0)
     if selettore:
         pagina.locator(selettore).evaluate("(elemento) => elemento.scrollIntoView()")
     pagina.screenshot(
@@ -51,6 +52,8 @@ def _accesso(pagina, base, utente, password, cartella):
 def _gestione(pagina, sigla, giorno, cartella):
     """Crea un’extra mostra, una guida e un percorso guidato dal gestionale."""
     pagina.get_by_role("button", name="Guide", exact=True).click()
+    expect(pagina.locator("#lista-guide li").first).to_be_visible()
+    _screenshot(pagina, cartella, "guide")
     guida = "Guida dimostrativa " + sigla
     mostra = "Atlanti di prova " + sigla
     titolo = "Esplorazioni guidate " + sigla
@@ -58,6 +61,8 @@ def _gestione(pagina, sigla, giorno, cartella):
     pagina.get_by_role("button", name="Crea guida").click()
     expect(pagina.get_by_text("Guida salvata.")).to_be_visible()
     pagina.get_by_role("button", name="Mostre temporanee", exact=True).click()
+    expect(pagina.locator("#lista-mostre li").first).to_be_visible()
+    _screenshot(pagina, cartella, "mostre-admin")
     pagina.get_by_label("Titolo mostra").fill(mostra)
     pagina.get_by_label("Descrizione mostra").fill("Mostra fittizia creata durante il collaudo.")
     pagina.locator("#form-mostra").get_by_label("Apertura").fill(giorno.isoformat())
@@ -66,6 +71,8 @@ def _gestione(pagina, sigla, giorno, cartella):
     expect(pagina.get_by_text("Mostra salvata.")).to_be_visible()
 
     pagina.get_by_role("button", name="Esperienze", exact=True).click()
+    expect(pagina.locator("#lista-esperienze li").first).to_be_visible()
+    _screenshot(pagina, cartella, "esperienze-admin")
     pagina.get_by_label("Titolo", exact=True).fill(titolo)
     pagina.get_by_label("Descrizione", exact=True).fill("Visita fittizia del progetto universitario.")
     pagina.locator("#form-esperienza").get_by_label("Categoria", exact=True).fill("Collaudo")
@@ -188,6 +195,16 @@ def _carosello(pagina, cartella=None, attese=14):
     elenco = pagina.locator("#elenco-guidata")
     expect(elenco.locator(".visita")).to_have_count(attese)
     expect(pagina.locator("#controlli-guidate")).to_be_visible()
+    _layout(pagina, ["#guidate-indietro", "#elenco-guidata", "#guidate-avanti"])
+    fascia = elenco.bounding_box()
+    for freccia in ("#guidate-indietro", "#guidate-avanti"):
+        riquadro = pagina.locator(freccia).bounding_box()
+        assert abs(riquadro["y"] + riquadro["height"] / 2 - fascia["y"] - fascia["height"] / 2) <= 1
+        if freccia == "#guidate-indietro":
+            assert riquadro["x"] + riquadro["width"] <= fascia["x"]
+        else:
+            assert riquadro["x"] >= fascia["x"] + fascia["width"]
+    assert pagina.locator("#pagine-guidate").bounding_box()["y"] >= fascia["y"] + fascia["height"]
     if pagina.viewport_size["width"] >= 1000:
         assert elenco.evaluate("(elenco) => getComputedStyle(elenco).gridTemplateRows.split(' ').length") == 2
     pagina.get_by_role("button", name="Pagina successiva delle visite guidate").click()
@@ -199,7 +216,98 @@ def _carosello(pagina, cartella=None, attese=14):
     expect(ultimo).to_have_attribute("aria-current", "true")
     elenco.press("Home")
     expect(pagina.get_by_role("button", name="Pagina 1 delle visite guidate", exact=True)).to_have_attribute("aria-current", "true")
+    elenco.evaluate("(elenco) => elenco.blur()")
     _screenshot(pagina, cartella, "esperienze", "#catalogo-guidata")
+
+
+def _filtro_catalogo(pagina):
+    """Verifica che una ricerca con una sola card nasconda comandi e ancore superflui."""
+    visite = pagina.locator("#elenco-guidata .visita")
+    titolo = visite.first.locator("h3").text_content()
+    filtri = pagina.locator("#filtri-catalogo")
+    filtri.get_by_label("Titolo").fill(titolo)
+    filtri.get_by_role("button", name="Cerca", exact=True).click()
+    expect(visite).to_have_count(1)
+    expect(pagina.locator("#guidate-avanti")).to_be_hidden()
+    expect(pagina.locator("#controlli-guidate")).to_be_hidden()
+    expect(pagina.locator("#link-autonoma")).to_be_hidden()
+    expect(pagina.locator("#link-mostra")).to_be_hidden()
+    filtri.get_by_role("button", name="Azzera").click()
+    expect(pagina.locator("#guidate-avanti")).to_be_visible()
+    expect(pagina.locator("#link-mostra")).to_be_visible()
+
+
+def _mostre_pubbliche(pagina, cartella=None):
+    """Verifica l’ancora, i contenuti essenziali della mostra e la sua identità visiva."""
+    pagina.get_by_role("link", name="Mostre temporanee", exact=True).click()
+    assert pagina.url.endswith("#catalogo-mostra")
+    scheda = pagina.locator("#elenco-mostra .visita-mostra").first
+    expect(scheda.locator("img")).to_have_count(0)
+    expect(scheda.locator('[data-icona="mostra"]')).to_be_visible()
+    expect(scheda.locator(".descrizione")).not_to_be_empty()
+    expect(scheda.locator(".periodo-mostra")).to_contain_text("Dal ")
+    expect(scheda.locator(".prossima-visita")).to_contain_text("Prossima disponibilità")
+    expect(scheda.locator(".durata-visita")).to_contain_text("a persona")
+    expect(scheda.locator(".scegli")).to_have_text("Scopri gli orari")
+    colore_mostra = scheda.evaluate("(el) => getComputedStyle(el).backgroundColor")
+    colore_visita = pagina.locator("#elenco-guidata .visita").first.evaluate("(el) => getComputedStyle(el).backgroundColor")
+    assert colore_mostra != colore_visita
+    _screenshot(pagina, cartella, "mostre-temporanee", "#catalogo-mostra")
+
+
+def _schede_per_giorno(pagina):
+    """Controlla che la ricerca mantenga le identità del catalogo e parta dalla fascia scelta."""
+    expect(pagina.locator("#elenco-visite")).to_be_hidden()
+    for modalita in ("autonoma", "guidata", "mostra"):
+        scheda = pagina.locator(f"#elenco-giorno .visita-{modalita}").first
+        expect(scheda.locator(f'[data-icona="{modalita}"]')).to_be_visible()
+        expect(scheda.locator(".scegli")).to_have_text("Prenota")
+
+
+def _scorrimento_admin(pagina, *, filtri_fissi):
+    """Misura testata, schede e filtri prima e dopo lo scorrimento delle sessioni."""
+    area = pagina.locator("#contenuto-admin")
+    testata = pagina.locator(".testata")
+    schede = pagina.get_by_role("navigation", name="Sezioni amministrative")
+    filtri = pagina.locator("#vista-sessioni .pannello-filtri")
+    prima = [elemento.bounding_box()["y"] for elemento in (testata, schede, filtri)]
+    area.evaluate("(el) => el.scrollTo(0, el.scrollHeight)")
+    expect(schede).to_be_in_viewport()
+    assert area.evaluate("(el) => el.scrollTop") > 0
+    assert pagina.evaluate("window.scrollY") == 0
+    dopo = [elemento.bounding_box()["y"] for elemento in (testata, schede, filtri)]
+    assert prima[:2] == dopo[:2]
+    if filtri_fissi:
+        assert abs(prima[2] - dopo[2]) <= 5
+    else:
+        assert dopo[2] < prima[2]
+
+
+def _pannelli_gestionali(pagina, *, affiancati):
+    """Le tre anagrafiche usano la stessa griglia e portano il focus nel modulo."""
+    for vista, tab, modulo, campo in (
+        ("esperienze", "Esperienze", "esperienza", "titolo"),
+        ("guide", "Guide", "guida", "nome"),
+        ("mostre", "Mostre temporanee", "mostra", "titolo"),
+    ):
+        pagina.get_by_role("button", name=tab, exact=True).click()
+        area = pagina.locator("#contenuto-admin")
+        assert area.evaluate("(el) => el.scrollTop") == 0
+        pannelli = pagina.locator(f"#vista-{vista} .gestione > .scheda")
+        lista, editor = pannelli.first, pannelli.last
+        expect(pannelli).to_have_count(2)
+        _layout(pagina, [f"#lista-{vista}", f"#form-{modulo}"])
+        sinistra, destra = lista.bounding_box(), editor.bounding_box()
+        if affiancati:
+            assert destra["x"] >= sinistra["x"] + sinistra["width"] and abs(destra["y"] - sinistra["y"]) <= 1
+        else:
+            assert destra["y"] >= sinistra["y"] + sinistra["height"] and abs(destra["x"] - sinistra["x"]) <= 1
+
+        lista.get_by_role("button", name="Modifica", exact=True).first.click()
+        expect(editor.locator("h2")).to_contain_text("Modifica")
+        expect(editor.locator(f'[name="{campo}"]')).to_be_focused()
+        editor.get_by_role("button", name="Annulla modifica").click()
+        expect(editor.locator("h2")).to_have_text("Nuovo tipo di visita" if modulo == "esperienza" else "Nuova " + modulo)
 
 
 def _panorama(pagina, giorno):
@@ -277,7 +385,12 @@ def _viewports(browser, storage, base, giorno, mostra):
             _carosello(pagina, attese=15)
             if larghezza == 390:
                 _scorri_touch(contesto, pagina)
+            _mostre_pubbliche(pagina)
+            pagina.get_by_role("link", name="Informazioni", exact=True).click()
+            assert pagina.url.endswith("#richiedi-informazioni")
+            expect(pagina.locator("#titolo-richiesta")).to_be_in_viewport()
             _scegli_pacchetto(pagina, giorno, mostra)
+            _schede_per_giorno(pagina)
             expect(pagina.locator("#fascia-mostra option").filter(has_text=mostra)).to_contain_text("20 posti disponibili")
             _layout(pagina, [".barra", "#ricerca-giorno", "#form-prenota", "#fascia-mostra", "#form-annulla", "#form-informazioni"])
             pagina.goto(base + "/admin/login")
@@ -293,6 +406,9 @@ def _viewports(browser, storage, base, giorno, mostra):
             }""")
             pagina.get_by_role("button", name="Sessioni", exact=True).click()
             _layout(pagina, ["#form-sessione", "#filtri-sessioni"])
+            expect(pagina.locator("#lista-sessioni li").first).to_be_visible()
+            _scorrimento_admin(pagina, filtri_fissi=larghezza >= 1081 and altezza >= 700)
+            _pannelli_gestionali(pagina, affiancati=larghezza > 850)
             pagina.get_by_role("button", name="Programmazione", exact=True).click()
             pagina.get_by_label("Frequenza").select_option("settimanale")
             _layout(pagina, [".nav-gestione", "#form-regola", "#campo-settimana"])
@@ -323,6 +439,8 @@ def collauda(base, utente, password, chromium, cartella):
         expect(pubblico.locator(".visita").first).to_be_visible()
         _screenshot(pubblico, cartella, "homepage")
         _carosello(pubblico, cartella)
+        _mostre_pubbliche(pubblico, cartella)
+        _filtro_catalogo(pubblico)
         prossimo = oggi + timedelta(days=1)
         if prossimo.weekday() == 0:
             prossimo += timedelta(days=1)

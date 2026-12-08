@@ -102,15 +102,15 @@ small { color: var(--attenuato); }
 .accesso-link svg, .testa-visita svg, .link-pulsante svg, .ritorno svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .ritorno { display: inline-flex; align-items: center; gap: .3rem; }
 .link-pulsante svg, .ritorno svg { width: .95rem; }
-.eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(28rem, 38vw, 38rem); background: #172f28; color: var(--avorio); overflow: hidden; }
+.eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(26rem, 34vw, 34rem); background: #172f28; color: var(--avorio); overflow: hidden; }
 .eroe-foto { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 76%; height: 100%; object-fit: cover; object-position: center 52%; }
 .eroe::after { content: ""; z-index: -1; position: absolute; inset: 0; background: linear-gradient(90deg, #172f28 24%, #172f28ee 32%, #172f2880 55%, #172f2812 78%); }
-.eroe-corpo { padding-block: 4.5rem; }
+.eroe-corpo { padding-block: clamp(3rem, 6vw, 4.5rem); }
 .eroe .soprattitolo, .accesso-foto .soprattitolo { color: #efd39e; }
 .eroe h1 { color: #fff9ea; margin-top: .6rem; font-size: clamp(3.55rem, 7.7vw, 7.6rem); }
 .eroe-sottotitolo { font-family: var(--serif); font-size: clamp(1.33rem, 2.55vw, 2.15rem); color: #eee3c9; margin-top: .4rem; }
 .eroe-descrizione { max-width: 32ch; margin-block: 1.2rem 1.7rem; font-size: 1.04rem; color: #edf0e5; }
-.museo { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 7vw, 6rem); padding-block: clamp(3rem, 6vw, 5.5rem); }
+.museo { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 7vw, 6rem); padding-block: clamp(2.6rem, 5.3vw, 4.5rem); }
 .museo h2, .titolo-sezione h2, .sezione-annulla h2 { margin-top: .55rem; }
 .museo-testo > p:not(.soprattitolo), .sezione-annulla > div > p:not(.soprattitolo) { color: var(--attenuato); max-width: 54ch; margin-block: 1rem; }
 .museo-foto { margin: 0; background: #dad3be; border-radius: .66rem; overflow: hidden; box-shadow: var(--ombra); }
@@ -119,7 +119,7 @@ small { color: var(--attenuato); }
 .temi li { padding: .25rem .65rem; border: 1px solid var(--bordo); border-radius: 2rem; background: var(--pannello); color: var(--verde-scuro); font-size: .78rem; font-weight: 700; }
 
 /* Catalogo pubblico e prenotazione contestuale. */
-.fascia-catalogo { background: #ecefe8; border-block: 1px solid #dfe4da; padding-block: clamp(2.8rem, 5vw, 5rem); }
+.fascia-catalogo { background: #ecefe8; border-block: 1px solid #dfe4da; padding-block: clamp(2.5rem, 4.5vw, 4rem); }
 .titolo-sezione { display: flex; align-items: end; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 1.2rem; }
 .titolo-sezione > p { max-width: 34ch; color: var(--attenuato); padding-bottom: .12rem; }
 .filtri { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .85fr) auto auto; align-items: end; padding: 1rem; background: var(--pannello); border: 1px solid var(--bordo); border-radius: .65rem; margin-bottom: 1.15rem; }
@@ -152,9 +152,6 @@ small { color: var(--attenuato); }
 .accesso-foto > p:last-child { color: #fff9ea; font: 500 clamp(1.7rem, 3vw, 2.5rem)/1.12 var(--serif); }
 .accesso-corpo { align-self: center; padding: clamp(1.4rem, 5vw, 3.5rem); }
 .accesso-corpo h1 { font-size: clamp(2rem, 4vw, 3rem); margin-bottom: 1.25rem; }
-.admin { padding-block: clamp(1.6rem, 4vw, 3.4rem); min-height: 70vh; }
-.titolo-admin { margin-bottom: 1.35rem; }
-.titolo-admin h1 { margin-top: .3rem; font-size: clamp(2.7rem, 5.5vw, 4.7rem); }
 .indicatori { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; margin: 0 0 1.35rem; }
 .indicatori .scheda { padding: .9rem 1rem; }
 .indicatori dt { color: var(--attenuato); font-size: .87rem; font-weight: 700; }
@@ -197,6 +194,12 @@ td { font-size: .89rem; }
   .lista-gestione li { flex-wrap: wrap; }
 }
 
+@media (max-width: 900px) {
+  .barra:has(.nav-pubblica) { flex-wrap: wrap; gap: .25rem .6rem; padding-block: .35rem; }
+  .nav-pubblica { width: 100%; order: 2; justify-content: start; flex-wrap: wrap; gap: .2rem .9rem; }
+  .nav-pubblica a { display: inline-flex; align-items: center; min-height: 2.2rem; }
+}
+
 @media (max-width: 850px) {
   .contenitore { width: min(100% - 2.5rem, 82rem); }
   .griglia-visite { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -212,11 +215,10 @@ td { font-size: .89rem; }
   .barra { min-height: 4.35rem; flex-wrap: wrap; gap: .35rem .6rem; padding-block: .35rem; }
   .marchio { font-size: 1.22rem; }
   .marchio img { width: 2.1rem; height: 2.1rem; }
-  .nav-pubblica { width: 100%; order: 2; justify-content: start; flex-wrap: wrap; gap: .2rem .9rem; }
-  .nav-pubblica a { display: inline-flex; align-items: center; min-height: 2.2rem; font-size: .82rem; }
+  .nav-pubblica a { font-size: .82rem; }
   .accesso-link { font-size: .78rem; padding-inline: .52rem; }
   .accesso-link svg { display: none; }
-  .eroe { min-height: 26rem; }
+  .eroe { min-height: 24rem; }
   .eroe-corpo { padding-block: 3.25rem; }
   .eroe::after { background: linear-gradient(90deg, #172f28ee, #172f289e 72%, #172f2865); }
   .museo, .griglia-prenotazione, .sezione-annulla, .accesso, .piede { grid-template-columns: 1fr; }
@@ -253,52 +255,90 @@ td { font-size: .89rem; }
 #elenco-giorno .durata-visita { max-width: 25ch; }
 .pannello-admin { padding: clamp(1rem, 2vw, 1.55rem); }
 .pannello-admin h2 { font-size: clamp(1.45rem, 2.7vw, 2rem); margin-bottom: .75rem; }
-#vista-gestione form { margin-top: 1rem; }
 #totale_previsto_cent { font-size: clamp(1.25rem, 2.4vw, 2rem); }
 @media (min-width: 1081px) {
   .indicatori { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 
 /* Le attività mantengono i colori del museo, con sezioni e disposizione proprie. */
-.sezione-catalogo { margin-block: 1.75rem; min-width: 0; }
+.indice-catalogo { display: flex; flex-wrap: wrap; gap: .45rem 1.3rem; padding-block: .5rem; }
+.indice-catalogo a { color: var(--verde); font-size: .9rem; font-weight: 700; }
+.sezione-catalogo { padding-top: 1.15rem; min-width: 0; scroll-margin-top: 1rem; }
+.sezione-catalogo + .sezione-catalogo { margin-top: 1.65rem; border-top: 1px solid var(--bordo); }
 .sezione-catalogo > h3 { font-size: clamp(1.45rem, 3vw, 2.2rem); margin-bottom: .28rem; }
 .sezione-catalogo > p { color: var(--attenuato); margin-bottom: .8rem; }
 .visita-autonoma { border-top: 3px solid var(--verde); }
 .visita-guidata { border-top: 3px solid #76968d; }
-.visita-mostra { border-top: 3px solid #b59866; }
-.immagine-mostra { width: 100%; aspect-ratio: 2.25; object-fit: cover; border-radius: .4rem; margin-bottom: .75rem; }
+.visita-mostra { border-color: #dfd4bf; border-top: 3px solid #b59866; background: #f9f2e5; }
+.visita-mostra .testa-visita { color: #72552d; }
+.periodo-mostra { margin-bottom: .28rem; font-weight: 700; }
 .prossima-visita { margin-bottom: .65rem; }
+.cornice-carosello { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .65rem; align-items: center; }
+.freccia-carosello { width: 2.6rem; padding-inline: 0; border-radius: 50%; font-size: 1.15rem; }
+#guidate-indietro { grid-column: 1; }
+#guidate-avanti { grid-column: 3; }
 .carosello-guidate {
+  grid-column: 2;
   --colonne: 3;
   display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto);
   grid-auto-columns: calc((100% - 1.8rem) / 3); gap: .9rem;
   overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x mandatory;
   padding: .2rem .1rem .7rem;
 }
-.carosello-guidate > .visita { scroll-snap-align: start; }
-/* Gli indicatori si distribuiscono su più righe senza spingere le frecce fuori schermo. */
-.controlli-carosello { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .4rem; align-items: center; margin: .55rem auto 0; width: fit-content; max-width: 100%; }
-.pagine-carosello { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .4rem; }
-.pagine-carosello button { background: transparent; padding: 0; min-height: 2rem; width: 2rem; }
-.pagine-carosello button::before { content: ""; height: .55rem; width: .55rem; background: var(--bordo); border: 1px solid var(--verde); border-radius: 50%; }
+.carosello-guidate > .visita { scroll-snap-align: start; padding: 1.05rem; }
+.carosello-guidate:focus-visible { outline-offset: -2px; }
+/* I pallini hanno un bersaglio più ampio del simbolo visibile. */
+.pagine-carosello { display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem; margin-top: .25rem; }
+.pagine-carosello button { background: transparent; padding: 0; min-height: 1.6rem; width: 1.6rem; }
+.pagine-carosello button:hover { background: var(--verde-tenue); }
+.pagine-carosello button::before { content: ""; height: .38rem; width: .38rem; background: transparent; border: 1px solid var(--verde); border-radius: 50%; }
 .pagine-carosello button[aria-current="true"]::before { background: var(--verde); }
 .orari-pubblici { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: .25rem .75rem; }
 .orari-pubblici dt { font-weight: 650; }
 .orari-pubblici dd { margin: 0; overflow-wrap: anywhere; }
 .campo-antispam { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#orari-contatti h3 { margin-bottom: .75rem; }
+#richiedi-informazioni { scroll-margin-top: 1rem; }
+#richiedi-informazioni h3 { margin-bottom: .75rem; }
 @media (max-width: 1050px) {
   .carosello-guidate { --colonne: 2; grid-auto-columns: calc((100% - .9rem) / 2); }
 }
 @media (max-width: 640px) {
+  .cornice-carosello { gap: .35rem; }
+  .freccia-carosello { width: 2.15rem; border-radius: .45rem; }
   .carosello-guidate { --colonne: 1; grid-auto-columns: 100%; grid-template-rows: auto; }
 }
 
 /* Superfici chiare e spazio sufficiente perché gli importi rimangano su una riga. */
-.pagina-admin { background: #f3f4ee; }
+/* Solo il contenuto centrale scorre. Testata e schede restano fuori da quest’area. */
+.pagina-admin { height: 100dvh; display: flex; flex-direction: column; background: #f3f4ee; }
+.pagina-admin .barra { min-height: 3.7rem; }
+.pagina-admin .marchio img { width: 2.1rem; height: 2.1rem; }
+.pagina-admin main, .admin { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.titolo-admin { padding-block: .65rem; }
+.titolo-admin h1 { font-size: clamp(1.85rem, 3.2vw, 2.65rem); margin-top: .15rem; }
+.admin > .nav-gestione {
+  flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto; white-space: nowrap;
+  margin-bottom: .55rem; padding: .2rem .25rem .4rem; scrollbar-width: thin;
+}
+.admin > .nav-gestione button { flex: 0 0 auto; padding-inline: .7rem; font-size: .86rem; }
+.admin > .nav-gestione :focus-visible { outline-offset: -3px; }
+.contenuto-admin {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior-y: contain;
+  scrollbar-gutter: stable; padding: .25rem .4rem 1rem; scroll-padding-block: .25rem .65rem;
+}
+.contenuto-admin:focus-visible { outline-offset: -3px; }
 .pagina-admin .scheda { box-shadow: 0 3px 14px #18393209; }
-.pannello-filtri { margin-bottom: .85rem; }
-#filtri-dashboard { margin-bottom: 0; }
+.pannello-filtri { margin-bottom: .75rem; padding-block: .7rem; }
+.pannello-filtri h2 { margin-bottom: .45rem; }
+.pannello-filtri form { margin-bottom: 0; gap: .45rem .7rem; }
+
+/* Su schermi ampi i filtri restano sotto le schede durante lo scorrimento. */
+@media (min-width: 1081px) and (min-height: 700px) {
+  .pannello-filtri { position: sticky; top: 0; z-index: 1; }
+  .pannello-filtri form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pannello-filtri ~ .gestione :is(input, select, button, textarea),
+  .pannello-filtri ~ .pannello-admin :is(input, select, button, summary) { scroll-margin-top: 11rem; }
+}
 #totale_previsto_cent { white-space: nowrap; overflow-wrap: normal; font-size: clamp(1.05rem, 2.8vw, 2.15rem); }
 .distribuzione-orari { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .45rem 1.25rem; }
 .distribuzione-orari li { display: grid; grid-template-columns: 3rem minmax(0, 1fr) 2rem; align-items: center; gap: .6rem; }
@@ -309,7 +349,6 @@ td { font-size: .89rem; }
 .riga-orario { display: grid; grid-template-columns: .65fr repeat(3, minmax(0, 1fr)); gap: .45rem .8rem; align-items: center; border-bottom: 1px solid var(--bordo); padding: .6rem 0; margin-bottom: .5rem; }
 .riga-orario legend { font-weight: 650; }
 .colonna-aperto { display: flex; gap: .4rem; align-items: center; }
-#vista-guide form, #vista-mostre form { max-width: 40rem; margin-top: 1rem; }
 .messaggio-informazioni { white-space: pre-wrap; overflow-wrap: anywhere; }
 #lista-informazioni details { min-width: 0; }
 @media (min-width: 1000px) {

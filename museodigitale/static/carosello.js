@@ -29,7 +29,10 @@ export function collegaCarosello(elenco, controlli, indicatori, precedente, succ
       * Number(stile.getPropertyValue("--colonne")) : 1;
     posizioni = massimo && passo ? Array.from({ length: Math.ceil((massimo - 1) / passo) + 1 },
       (_, i) => Math.min(i * passo, massimo)) : [0];
-    controlli.hidden = posizioni.length <= 1;
+    const paginaUnica = posizioni.length <= 1;
+    controlli.hidden = paginaUnica;
+    precedente.hidden = paginaUnica;
+    successiva.hidden = paginaUnica;
     if (indicatori.childElementCount !== posizioni.length) {
       indicatori.replaceChildren(...posizioni.map((_, i) => {
         const pulsante = document.createElement("button");

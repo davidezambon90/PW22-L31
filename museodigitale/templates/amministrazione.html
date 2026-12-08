@@ -10,6 +10,7 @@
     <button type="button" class="bordo" id="esci" disabled>Esci</button>
   </div>
 {% endblock %}
+{% block footer %}{% endblock %}
 {% block contenuto %}
   <div class="contenitore admin">
     <header class="titolo-admin">
@@ -28,6 +29,8 @@
       <button type="button" data-vista="orari" aria-pressed="false">Orari del museo</button>
       <button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>
     </nav>
+
+    <div class="contenuto-admin" id="contenuto-admin" tabindex="0" role="region" aria-label="Contenuto dell’amministrazione">
 
     <section id="vista-panoramica" aria-labelledby="titolo-panoramica">
       <div class="scheda pannello-admin pannello-filtri">
@@ -63,24 +66,26 @@
     </section>
 
     <section id="vista-sessioni" aria-labelledby="titolo-sessioni" hidden>
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-sessioni">Calendario delle sessioni</h2>
+        <form id="filtri-sessioni" class="filtri-gestione">
+          <div class="campo"><label for="filtro-visita">Tipo di visita</label><select id="filtro-visita" name="visita_id"></select></div>
+          <div class="campo"><label for="filtro-periodo">Periodo</label>
+            <select id="filtro-periodo" name="periodo"><option value="future">Future</option><option value="passate">Passate</option><option value="tutte">Tutte</option></select>
+          </div>
+          <div class="campo"><label for="filtro-data">Data</label><input id="filtro-data" name="data" type="date"></div>
+          <div class="campo"><label for="filtro-modalita">Modalità</label>
+            <select id="filtro-modalita" name="modalita"><option value="">Tutte</option><option value="autonoma">Autonoma</option><option value="guidata">Guidata</option><option value="mostra">Mostra</option></select>
+          </div>
+          <div class="campo"><label for="filtro-guida">Guida assegnata</label><select id="filtro-guida" name="guida_id"><option value="">Tutte</option></select></div>
+          <div class="campo"><label for="filtro-stato">Disponibilità</label>
+            <select id="filtro-stato" name="stato"><option value="">Tutti gli stati</option><option value="disponibile">Disponibile</option><option value="esaurita">Esaurita</option><option value="storica">Importata</option></select>
+          </div>
+          <button type="submit" class="bordo">Filtra</button>
+        </form>
+      </div>
       <div class="gestione">
         <div class="scheda">
-          <h2 id="titolo-sessioni">Calendario delle sessioni</h2>
-          <form id="filtri-sessioni" class="filtri-gestione">
-            <div class="campo"><label for="filtro-visita">Tipo di visita</label><select id="filtro-visita" name="visita_id"></select></div>
-            <div class="campo"><label for="filtro-periodo">Periodo</label>
-              <select id="filtro-periodo" name="periodo"><option value="future">Future</option><option value="passate">Passate</option><option value="tutte">Tutte</option></select>
-            </div>
-            <div class="campo"><label for="filtro-data">Data</label><input id="filtro-data" name="data" type="date"></div>
-            <div class="campo"><label for="filtro-modalita">Modalità</label>
-              <select id="filtro-modalita" name="modalita"><option value="">Tutte</option><option value="autonoma">Autonoma</option><option value="guidata">Guidata</option><option value="mostra">Mostra</option></select>
-            </div>
-            <div class="campo"><label for="filtro-guida">Guida assegnata</label><select id="filtro-guida" name="guida_id"><option value="">Tutte</option></select></div>
-            <div class="campo"><label for="filtro-stato">Disponibilità</label>
-              <select id="filtro-stato" name="stato"><option value="">Tutti gli stati</option><option value="disponibile">Disponibile</option><option value="esaurita">Esaurita</option><option value="storica">Importata</option></select>
-            </div>
-            <button type="submit" class="bordo">Filtra</button>
-          </form>
           <p id="stato-sessioni" class="esito" role="status"></p>
           <ul id="lista-sessioni" class="lista-gestione"></ul>
           <div class="paginazione" id="pagine-sessioni" hidden>
@@ -199,7 +204,7 @@
       </div>
     </section>
     <section id="vista-prenotazioni" aria-labelledby="titolo-elenco-prenotazioni" hidden>
-      <div class="scheda pannello-admin">
+      <div class="scheda pannello-admin pannello-filtri">
         <h2 id="titolo-elenco-prenotazioni">Prenotazioni</h2>
         <form id="filtri-prenotazioni" class="filtri-gestione">
           <div class="campo"><label for="prenotazioni-ricerca">Nome o email del referente</label><input id="prenotazioni-ricerca" name="q" type="search" maxlength="254"></div>
@@ -211,6 +216,8 @@
           <div class="campo"><label for="prenotazioni-stato">Stato</label><select id="prenotazioni-stato" name="stato"><option value="">Tutti</option><option value="attiva">Attiva</option><option value="annullata">Annullata</option></select></div>
           <button type="submit" class="bordo">Filtra prenotazioni</button>
         </form>
+      </div>
+      <div class="scheda pannello-admin">
         <p id="stato-elenco-prenotazioni" class="esito" role="status"></p>
         <ul id="lista-prenotazioni" class="lista-gestione"></ul>
         <div class="paginazione" id="pagine-prenotazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
@@ -227,10 +234,14 @@
     </section>
 
     <section id="vista-guide" aria-labelledby="titolo-guide" hidden>
-        <div class="scheda pannello-admin">
+      <div class="gestione">
+        <div class="scheda">
           <h2 id="titolo-guide">Guide</h2>
           <p id="stato-guide" class="esito" role="status"></p>
           <ul id="lista-guide" class="lista-gestione"></ul>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-guida">Nuova guida</h2>
           <form id="form-guida" method="post">
             <div class="campo"><label for="guida-nome">Nome e cognome</label><input id="guida-nome" name="nome" maxlength="120" required></div>
             <div class="campo"><label for="guida-stato">Stato della guida</label><select id="guida-stato" name="attiva"><option value="true">Attiva</option><option value="false">Inattiva</option></select></div>
@@ -238,12 +249,17 @@
           </form>
           <p id="esito-guida" class="esito" role="status"></p>
         </div>
+      </div>
     </section>
     <section id="vista-mostre" aria-labelledby="titolo-mostre-admin" hidden>
-        <div class="scheda pannello-admin">
+      <div class="gestione">
+        <div class="scheda">
           <h2 id="titolo-mostre-admin">Mostre temporanee</h2>
           <p id="stato-mostre" class="esito" role="status"></p>
           <ul id="lista-mostre" class="lista-gestione"></ul>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-mostra">Nuova mostra</h2>
           <form id="form-mostra" method="post">
             <div class="campo"><label for="mostra-titolo">Titolo mostra</label><input id="mostra-titolo" name="titolo" maxlength="120" required></div>
             <div class="campo"><label for="mostra-descrizione">Descrizione mostra</label><textarea id="mostra-descrizione" name="descrizione" maxlength="2000" rows="3" required></textarea></div>
@@ -256,6 +272,7 @@
           </form>
           <p id="esito-mostra" class="esito" role="status"></p>
         </div>
+      </div>
     </section>
 
     <section id="vista-orari" aria-labelledby="titolo-orari-admin" hidden>
@@ -284,22 +301,27 @@
       </div>
     </section>
 
-    <section id="vista-informazioni" class="scheda pannello-admin" aria-labelledby="titolo-informazioni-admin" hidden>
-      <h2 id="titolo-informazioni-admin">Richieste informazioni</h2>
-      <form class="filtri-gestione" id="filtri-informazioni">
-        <div class="campo"><label for="filtro-info-categoria">Categoria</label><select id="filtro-info-categoria" name="categoria">
-          <option value="">Tutte</option><option value="generali">Informazioni generali</option><option value="gruppi">Visite di gruppo</option>
-          <option value="privati">Eventi privati</option><option value="altro">Altre richieste</option>
-        </select></div>
-        <div class="campo"><label for="filtro-info-stato">Stato</label><select id="filtro-info-stato" name="stato">
-          <option value="">Tutti</option><option value="nuova">Nuova</option><option value="gestita">Gestita</option>
-        </select></div>
-        <button type="submit" class="bordo">Filtra richieste</button>
-      </form>
-      <p class="esito" role="status" id="stato-elenco-informazioni"></p>
-      <ul class="lista-gestione" id="lista-informazioni"></ul>
-      <div class="paginazione" id="pagine-informazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
+    <section id="vista-informazioni" aria-labelledby="titolo-informazioni-admin" hidden>
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-informazioni-admin">Richieste informazioni</h2>
+        <form class="filtri-gestione" id="filtri-informazioni">
+          <div class="campo"><label for="filtro-info-categoria">Categoria</label><select id="filtro-info-categoria" name="categoria">
+            <option value="">Tutte</option><option value="generali">Informazioni generali</option><option value="gruppi">Visite di gruppo</option>
+            <option value="privati">Eventi privati</option><option value="altro">Altre richieste</option>
+          </select></div>
+          <div class="campo"><label for="filtro-info-stato">Stato</label><select id="filtro-info-stato" name="stato">
+            <option value="">Tutti</option><option value="nuova">Nuova</option><option value="gestita">Gestita</option>
+          </select></div>
+          <button type="submit" class="bordo">Filtra richieste</button>
+        </form>
+      </div>
+      <div class="scheda pannello-admin">
+        <p class="esito" role="status" id="stato-elenco-informazioni"></p>
+        <ul class="lista-gestione" id="lista-informazioni"></ul>
+        <div class="paginazione" id="pagine-informazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
+      </div>
     </section>
     <noscript>Attiva JavaScript per usare l’amministrazione.</noscript>
+    </div>
   </div>
 {% endblock %}
