@@ -1,6 +1,6 @@
 # PW22-L31 – MuseoDigitale
 
-MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico distingue collezione permanente, visite guidate e mostre e permette di consultare gli appuntamenti per giorno, prenotare accessi combinati e inviare richieste di informazioni. Il personale gestisce orari, programmazione, guide, mostre e registro delle prenotazioni nell’area amministrativa.
+MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico distingue collezione permanente, visite guidate e mostre e permette di consultare gli appuntamenti per giorno, prenotare accessi combinati con tariffe miste e inviare richieste di informazioni. Il personale gestisce orari, programmazione, guide, mostre e registro delle prenotazioni nell’area amministrativa.
 
 ## Windows 11 con Docker Desktop
 
@@ -37,7 +37,13 @@ Dalla stessa directory Compose usata in precedenza, conserva il volume `dati_mus
 
 Il comando crea prima un backup in `/data/museo.backup-*.sqlite3`, poi aggiorna lo schema in una transazione. Leggi il nome esatto nella sua risposta. Dopo l’avvio conserva una copia fuori dal volume con `docker compose cp app:/data/NOME_DEL_BACKUP.sqlite3 .`. L’account amministrativo e i codici esistenti sono preservati. La seconda esecuzione riconosce lo schema aggiornato.
 
-Dalla versione con servizi museali (`417d5c0` e successiva) la migrazione aggiunge orari e richieste informazioni. Gli appuntamenti esistenti incompatibili con i nuovi orari sono elencati in **Orari del museo → Sessioni da verificare**. Restano nel calendario al loro orario e conservano le prenotazioni. Le migrazioni da versioni più vecchie mantengono le regole già documentate per l’importazione di sessioni e importi storici.
+Dalla versione `cdca7e5` la migrazione aggiunge solo `righe_tariffarie`. Le prenotazioni precedenti conservano importi, codici e stato. Nel registro sono indicate come precedenti alla biglietteria differenziata. Le migrazioni da versioni ancora più vecchie seguono anche i passaggi già documentati per sessioni, orari e richieste di informazioni.
+
+Per aggiornare un dataset dimostrativo già caricato, esegui il seed dopo l’avvio della nuova versione.
+
+    docker compose exec app flask --app museodigitale seed-demo
+
+Senza Docker, esegui `flask --app museodigitale seed-demo` dopo `migrate-db`. Il seed aggiunge gli esempi di biglietteria e completa il programma delle mostre senza sovrascrivere gli ordini precedenti.
 
 Apri [Museo Atlante](http://localhost:8080/) e l’[area amministrativa](http://localhost:8080/admin). Compose pubblica la porta 8080 solo sull’indirizzo locale. `docker compose down` conserva il volume. L’opzione `-v` rimuove il volume e i dati. Per fermare e riaprire il prototipo puoi usare `docker compose stop` e `docker compose up -d`.
 
@@ -56,11 +62,12 @@ Su PowerShell usa `py -3.12 -m venv .venv`, `.\.venv\Scripts\Activate.ps1` e `$e
 
 ## Dimostrazione
 
-- Nel catalogo esplora le tre sezioni oppure scegli un giorno per vedere disponibilità e tariffe in ordine cronologico. Le visite guidate hanno un carosello con frecce, indicatori, tastiera e scorrimento touch.
+- Nel catalogo puoi esplorare le tre sezioni o cercare le fasce di un giorno. Le mostre sono raggruppate per stato. Nell’archivio restano visibili descrizione e periodo.
+- In **Biglietti e tariffe** trovi condizioni e prezzi dimostrativi. Nel modulo indichi le quantità per categoria e, quando applicabile, il biglietto famiglia. Il preventivo mostra le righe calcolate dal server. Si paga in loco.
 - In **Panoramica**, seleziona il periodo delle sessioni, la tipologia o la categoria. Nel registro **Prenotazioni**, cerca un referente per nome o email. I pacchetti sono conteggiati una volta per persone e importo.
 - In **Programmazione**, controlla prima l’anteprima di date, orari e conflitti, poi conferma. In **Orari del museo**, imposta i sette giorni e controlla le sessioni già programmate da verificare.
 - La configurazione iniziale prevede lunedì chiuso, martedì–venerdì 09:30–18:00 e fine settimana 10:00–19:00. La homepage legge gli orari salvati e il modulo informazioni registra i messaggi nel gestionale. Usa dati fittizi.
-- `seed-demo` crea il museo dimostrativo o aggiunge le richieste di esempio a un database demo precedente. Non servono reset del volume. Le nuove sessioni demo rispettano gli orari configurati. Un calendario personalizzato molto ristretto può impedire il caricamento iniziale, che viene annullato per intero. Il dataset già caricato resta disponibile.
+- `seed-demo` usa dati fittizi e rispetta gli orari configurati. Se il calendario è troppo ristretto per creare gli esempi, l’operazione viene annullata per intero.
 
 ## Test e materiale per la relazione
 
@@ -73,6 +80,7 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
 Il collaudo genera nuovi record fittizi.
 
+- Biglietteria e servizi. [Listino](docs/screenshot/biglietti-tariffe.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
 - Catture del sito pubblico. [Homepage](docs/screenshot/homepage.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
 - Catture dell’amministrazione. [Panoramica](docs/screenshot/dashboard.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
 - API, diagrammi e risultati del collaudo. [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md)

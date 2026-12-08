@@ -664,3 +664,56 @@ Il primo collaudo ha rilevato che il nuovo collegamento «Informazioni» faceva 
 - **83 test superati** con Python 3.12.14 e pytest 9.2.0. La verifica della sintassi dei moduli JavaScript è passata.
 - Il collaudo Playwright con Chromium su Linux ha superato i viewport CSS 1536×864 con fattore di scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Verifica frecce, indicatori, tastiera, gesto touch, ancore pubbliche, filtro del catalogo, schede per giorno, scorrimento interno e posizione dei filtri, disposizione delle anagrafiche e focus durante la modifica.
 - Sul database dimostrativo temporaneo il collaudo ha esercitato anche la creazione di guide, mostre ed esperienze, la programmazione, la prenotazione combinata, l’annullamento, gli orari, il registro e le richieste di informazioni. Le catture desktop mostrano il percorso pubblico e le viste gestionali. [Screenshot del collaudo](docs/screenshot)
+
+## Biglietteria differenziata e servizi ai visitatori
+
+### Regole e implementazione
+
+`tariffe.py` centralizza il listino in centesimi. L’ingresso intero è di 12 €, l’over 65 di 9 €, lo studente di 7 €, il junior di 4 € e il gratuito di 0 €. La gratuità riguarda la collezione permanente e ogni partecipante conta per la capienza. I requisiti si controllano alla biglietteria. Il sistema registra le quantità per tariffa, senza chiedere il motivo della gratuità o raccogliere documenti.
+
+Il pacchetto famiglia è facoltativo e si applica al massimo una volta. Copre due interi e due junior per 28 €. Le quantità degli stessi quattro partecipanti vengono sottratte alle categorie prima di calcolare gli ingressi aggiuntivi. Guida e mostra abbinata costano rispettivamente 6 € e 7 € a partecipante. La formula con guida e mostra applica uno sconto di 1 € a partecipante. L’ingresso alla sola mostra ha una tariffa unica di 10 €. L’audioguida costa 2 € per dispositivo per le formule con visita autonoma.
+
+Il preventivo non impegna posti. La conferma rilegge capienza, compatibilità, quantità e listino sotto il lock `BEGIN IMMEDIATE`. Una sola transazione salva il codice hash, il totale e le righe storiche, con l’eventuale accesso abbinato. L’annullamento conserva il dettaglio economico e libera i posti in entrambe le sessioni. Per una prenotazione mista o familiare `prezzo_persona_cent` è nullo perché non esiste un unico prezzo applicato a tutti.
+
+### Modello relazionale e migrazione
+
+```mermaid
+erDiagram
+    SESSIONI ||--o{ PRENOTAZIONI : accesso_principale
+    SESSIONI o|--o{ PRENOTAZIONI : accesso_abbinato
+    PRENOTAZIONI ||--o{ RIGHE_TARIFFARIE : registra
+    RIGHE_TARIFFARIE {
+        int prenotazione_id PK, FK
+        int posizione PK
+        string codice
+        string etichetta
+        int quantita
+        int prezzo_unitario_cent
+    }
+```
+
+Dalla versione `cdca7e5`, `migrate-db` riserva la scrittura, salva una copia consistente del file SQLite con l’API di backup e crea esplicitamente la tabella figlia. Le tabelle precedenti conservano righe, credenziali, codici, importi e stati. L’assenza di dettaglio identifica le prenotazioni anteriori alla biglietteria differenziata. La migrazione è idempotente. Il README descrive l’aggiornamento PowerShell con Docker Desktop e il caricamento facoltativo degli esempi. [Procedura di aggiornamento](README.md#aggiornamento-di-un-volume-sqlite-della-versione-precedente)
+
+### Contratti API aggiornati
+
+| Metodo e percorso | Contratto |
+| --- | --- |
+| `GET /api/listino` | Aggiunge `categorie`, `famiglia` e `supplementi`. Il prezzo sulle formule indica il riferimento intero. |
+| `POST /api/preventivo` e `POST /api/prenotazioni` | Accettano `quantita_tariffe` come oggetto con chiavi `intero`, `over65`, `studente`, `junior`, `gratuito` e valori interi da 0 a 10. Il totale dei posti deve essere da 1 a 10. `famiglia` è un booleano facoltativo. Con il solo campo `posti` vale la tariffa intera. Per la sola mostra si usa `intero` per il biglietto unico. |
+| Riepilogo del preventivo, della conferma e del registro | `dettaglio_tariffe` contiene `codice`, `etichetta`, `quantita` e `prezzo_unitario_cent`. L’amministrazione riceve anche `tariffe_legacy` e gli importi storici disponibili. |
+| `GET /api/mostre` e `GET /api/admin/mostre` | Aggiungono `stato` con valori `in_corso`, `prossima` e `archivio`, calcolato sul giorno corrente di Roma. Per l’API pubblica l’eventuale parametro `data` filtra il periodo espositivo. |
+
+### Catalogo pubblico e dataset
+
+Le date di apertura e chiusura sono incluse nel periodo. Le mostre archiviate riusano la scheda del catalogo per titolo, descrizione e periodo. Il backend respinge accessi già iniziati e sessioni fuori periodo. La testata pubblica usa una soglia di scorrimento per riapparire in forma compatta e rimane accessibile quando un controllo ha il focus o il menu è aperto.
+
+«Prima di salpare», il Caffè Atlante, la rete ospiti dimostrativa e le condizioni del listino sono contenuti originali richiesti per il museo immaginario. Per questi testi e per le tariffe non sono state consultate fonti museali esterne. Gli orari del caffè derivano dall’intersezione tra la fascia 10:00–17:30 e l’apertura già restituita da `GET /api/orari`.
+
+Il dataset nuovo distribuisce categorie, gratuità, famiglie, supplementi e audioguide nelle prenotazioni fittizie, comprese quelle annullate. Per un dataset precedente, `seed-demo` aggiunge una mostra d’archivio, completa gli stati espositivi mancanti secondo il calendario e crea tre ordini dimostrativi su una nuova fascia della collezione. Il marcatore dell’archivio evita di ripetere l’aggiornamento. Le date sono relative al primo caricamento. Se gli orari configurati impediscono di creare gli esempi, la transazione viene annullata.
+
+### Collaudo eseguito
+
+- La suite Python ha completato **99 test superati, 0 falliti, 0 saltati**. La traccia SQL verifica che lettura, inserimento della prenotazione e inserimento delle righe tariffarie avvengano sulla connessione riservata da `BEGIN IMMEDIATE`. Le prove coprono anche capienza dei gratuiti, sconti, pacchetti, aggiornamento del listino, migrazione e annullamento.
+- Il collaudo Docker Compose su Linux Cloud è partito da un database creato e popolato con `cdca7e5`. `init-db` ha rilevato la versione precedente. Dopo `migrate-db`, le tabelle confrontate coincidevano con la copia e con il backup. La seconda migrazione non ha creato un altro backup. Il seed ha aggiunto tre ordini tariffari. Alla seconda esecuzione non ha aggiunto duplicati. Il controllo delle chiavi esterne è passato. La build Cloud ha richiesto la CA del proxy come segreto BuildKit in una copia temporanea del Dockerfile.
+- La sintassi JavaScript e le dipendenze Python sono state verificate. Tutti i 10 diagrammi Mermaid del documento sono stati resi in Chromium.
+- Il collaudo Playwright con Chromium ha superato i viewport CSS 1536×864 a scala 1,25, 1920×1080, 1366×768, 1280×720, 768×1024 e 390×844. Ha verificato il menu da tastiera, la testata in scorrimento, il carosello touch, gli stati delle mostre, il preventivo misto, l’annullamento e l’orario anticipato del caffè. Durante il collaudo il ridimensionamento della testata poteva innescare uno scorrimento compensativo di Chromium. La pagina pubblica ora disabilita quella compensazione. Dopo la correzione, la prova mirata sulla testata è passata cinque volte per ciascun viewport. [Catture del collaudo](docs/screenshot)
