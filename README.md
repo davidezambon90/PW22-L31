@@ -26,9 +26,37 @@ Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file
 
 `crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. `seed-demo` è facoltativo e va eseguito manualmente sull’istanza dimostrativa. Il catalogo nuovo parte vuoto.
 
+### Aggiornamento alla gestione utenti
+
+Dalla stessa cartella Compose, con Docker Desktop avviato, conserva il volume `dati_museo` e la stessa `SECRET_KEY`.
+
+```powershell
+git switch develop/museodigitale
+git pull --ff-only origin develop/museodigitale
+docker compose stop app
+docker compose build app
+docker compose run --rm --no-deps app flask --app museodigitale migrate-db
+docker compose up -d
+docker compose exec app flask --app museodigitale verifica-dati
+```
+
+Dopo `migrate-db`, verifica il messaggio di riuscita prima di avviare il container. Il comando stampa il percorso del backup nel volume. Gli account precedenti diventano amministratori attivi e conservano username e password. Dopo l’aggiornamento occorre accedere di nuovo. Per l’esecuzione locale usa `flask --app museodigitale migrate-db` a server fermo e poi `init-db`.
+
+### Accesso e utenti dimostrativi
+
+Tutti i ruoli accedono da [Amministrazione](http://localhost:8080/admin). L’amministratore gestisce gli account dalla scheda **Utenti**. L’operatore cura la pianificazione e consulta i dati operativi delle prenotazioni. La guida vede **I miei appuntamenti** con visite e conteggi a lei assegnati. **Profilo** permette il cambio password.
+
+Per creare `operatore-demo` e `guida-demo`, usa un database dimostrativo contenente almeno una guida attiva libera con appuntamenti futuri. Se mancano dati dimostrativi, caricali su un volume demo vuoto con `seed-demo` o usa la procedura esplicita di rigenerazione del dataset.
+
+```powershell
+docker compose exec -e MUSEO_AMBIENTE_DEMO=1 app flask --app museodigitale crea-utenti-demo
+```
+
+Il comando chiede due password con conferma tramite prompt protetto. Se uno dei nomi utente esiste già, il comando si ferma. Il reset del dataset conserva gli account e le righe delle guide a cui sono associati.
+
 ### Aggiornamento del listino
 
-Dalla stessa cartella Compose, con Docker Desktop avviato, mantieni il volume esistente e la stessa `SECRET_KEY`.
+Esegui prima la migrazione della gestione utenti se il volume proviene da una versione precedente. Dalla stessa cartella Compose, con Docker Desktop avviato, mantieni il volume esistente e la stessa `SECRET_KEY`.
 
 ```powershell
 git switch develop/museodigitale
@@ -41,7 +69,7 @@ All’avvio `init-db` elimina dal listino corrente lo sconto guidata + mostra. G
 
 ### Aggiornamento da `f9fb50a`
 
-Dopo aver aggiornato il branch, avvia Docker Desktop e mantieni lo stesso progetto Compose, volume e `SECRET_KEY`.
+Dopo aver aggiornato il branch, segui la procedura di migrazione della gestione utenti e mantieni lo stesso progetto Compose, volume e `SECRET_KEY`.
 
     docker compose up -d --build
     docker compose ps
@@ -52,7 +80,7 @@ All’avvio `init-db` inserisce la voce `bambini` a zero se manca. La struttura 
 
 ### Aggiornamento da `d05032f`
 
-Per la rifinitura del modulo, dopo aver aggiornato il branch esegui `docker compose up -d --build` con lo stesso progetto Compose, volume e `SECRET_KEY`. Lo schema da `d05032f` supporta già questa versione.
+Lo schema delle sessioni di `d05032f` è ancora supportato. Segui la procedura di migrazione della gestione utenti con lo stesso progetto Compose, volume e `SECRET_KEY`.
 
 ### Aggiornamento di un volume SQLite della versione precedente
 
@@ -149,9 +177,12 @@ Il collaudo facoltativo in Chromium usa `tests/collaudo_browser.py` su un’ista
 
     python tests/collaudo_browser.py --screenshot docs/screenshot
 
-Il collaudo genera nuovi record fittizi.
+Il collaudo mirato dei ruoli usa lo stesso ambiente e genera account e sessioni dimostrative. Eseguilo su una copia di prova con un amministratore, il catalogo demo e guide libere con sessioni future.
+
+    python tests/collaudo_ruoli.py --url http://localhost:8080 --screenshot docs/screenshot
 
 - Biglietteria e servizi. [Calendario](docs/screenshot/calendario-prenotazione.png) · [Riepilogo durante lo scorrimento](docs/screenshot/riepilogo-sticky.png) · [Due famiglie](docs/screenshot/due-famiglie.png) · [Prenotazione combinata](docs/screenshot/combinata-guidata.png) · [Listino](docs/screenshot/biglietti-tariffe.png) · [Modulo desktop](docs/screenshot/prenotazione.png) · [Modulo mobile](docs/screenshot/prenotazione-mobile.png) · [Preventivo](docs/screenshot/riepilogo-tariffe.png) · [Archivio](docs/screenshot/archivio-mostre.png) · [Indicazioni e servizi](docs/screenshot/servizi-visitatori.png)
 - Catture del sito pubblico. [Homepage e header](docs/screenshot/homepage.png) · [Footer](docs/screenshot/footer.png) · [Visita libera](docs/screenshot/visita-libera.png) · [Visite guidate](docs/screenshot/esperienze.png) · [Mostre temporanee](docs/screenshot/mostre-temporanee.png) · [Catalogo per giorno](docs/screenshot/catalogo.png) · [Orari e contatti](docs/screenshot/orari-contatti.png)
-- Catture dell’amministrazione. [Panoramica](docs/screenshot/dashboard.png) · [Tariffe](docs/screenshot/tariffe-admin.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
+- Catture dei ruoli. [Utenti](docs/screenshot/utenti-admin.png) · [Dashboard amministratore](docs/screenshot/dashboard.png) · [Dashboard operatore](docs/screenshot/dashboard-operatore.png) · [Agenda guida](docs/screenshot/agenda-guida.png)
+- Catture dell’amministrazione. [Tariffe](docs/screenshot/tariffe-admin.png) · [Esperienze](docs/screenshot/esperienze-admin.png) · [Guide](docs/screenshot/guide.png) · [Mostre](docs/screenshot/mostre-admin.png) · [Programmazione](docs/screenshot/pianificazione.png)
 - API, diagrammi e risultati del collaudo. [DOCUMENTAZIONE.md](DOCUMENTAZIONE.md)

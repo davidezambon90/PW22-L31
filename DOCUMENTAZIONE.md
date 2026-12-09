@@ -926,3 +926,120 @@ La formula museo guidato + mostra somma ingressi, supplemento guida e supplement
 Su una copia del dataset di `38e8d14`, due esecuzioni di `init-db` hanno preservato tutte le prenotazioni, comprese 55 righe negative, e il prezzo guida personalizzato a 8,20 €. Il dataset rigenerato con seed 42 e riferimento 8 dicembre 2026 contiene 600 sessioni, 1.103 prenotazioni e 2.957 righe tariffarie. La verifica ha riportato zero incongruenze su entrambi i database. [Aggiornamento Docker](README.md#aggiornamento-del-listino)
 
 La suite finale ha superato 148 test. Il collaudo Chromium mirato ha verificato il listino pubblico desktop e mobile, il riepilogo della formula combinata, la modifica di una tariffa nel gestionale e il flusso di conferma. [Catture aggiornate](docs/screenshot)
+
+## Gestione utenti e separazione delle responsabilità
+
+Il visitatore continua a consultare il sito pubblico e a prenotare. Nell’area riservata l’operatore organizza il calendario e prepara i gruppi, la guida consulta il proprio turno e l’amministratore governa utenti, configurazione e informazioni economiche. Questa separazione rappresenta responsabilità distinte di un’impresa culturale. Il principio del minimo privilegio riduce la circolazione di dati che una persona non usa nel proprio lavoro.
+
+### Matrice dei permessi
+
+| Operazione riservata | Amministratore | Operatore | Guida |
+| --- | --- | --- | --- |
+| Dashboard operativa e registro delle prenotazioni | Sì | Sì, con categorie e quantità dei biglietti | Solo conteggi dei propri appuntamenti |
+| Importi storici, totali e indicatori economici | Sì | No | No |
+| Creazione e modifica di sessioni, programmazioni, esperienze e mostre | Sì | Sì | No |
+| Consultazione delle guide e degli orari | Sì | Sì | Solo orari dei propri appuntamenti |
+| Modifica delle anagrafiche guide e degli orari | Sì | No | No |
+| Listino amministrativo e richieste informazioni | Sì | No | No |
+| Gestione account e reset password altrui | Sì | No | No |
+| Cambio della propria password e logout | Sì | Sì | Sì |
+
+### Modello ER e migrazione
+
+`Utente` usa la tabella fisica preesistente `amministratori`. Le colonne RBAC sono ruolo, stato, nome visualizzato, versione della sessione e identificativo guida. La chiave univoca su `guida_id` ammette più valori nulli e al massimo un account per guida. Il vincolo di coerenza richiede il riferimento per il ruolo guida e lo esclude per gli altri ruoli. Il nome di una guida proviene sempre dalla relazione. Per gli account amministrativi precedenti il nome visualizzato può essere ricavato dallo username.
+
+```mermaid
+erDiagram
+    GUIDA |o--o| UTENTE : "profilo associato"
+    GUIDA |o--o{ SESSIONE : "svolge"
+    SESSIONE ||--o{ PRENOTAZIONE : "primo accesso"
+    SESSIONE |o--o{ PRENOTAZIONE : "secondo accesso"
+    PRENOTAZIONE ||--o{ RIGA_TARIFFARIA : "conserva importi"
+    UTENTE {
+        int id PK
+        string username UK
+        string nome_visualizzato
+        string password_hash
+        string ruolo
+        bool attivo
+        int versione_sessione
+        int guida_id FK, UK
+    }
+    GUIDA {
+        int id PK
+        string nome
+        bool attiva
+    }
+```
+
+`migrate-db` crea un backup consistente e applica le modifiche in una transazione. Mantiene ID, username, hash e tutte le tabelle museali. Una seconda esecuzione riconosce lo schema aggiornato. `init-db` crea lo schema completo nelle nuove installazioni e riconosce un volume da migrare. `crea-admin` resta il bootstrap. La CLI protetta `crea-utenti-demo` richiede le password e associa l’account guida a una guida attiva libera con appuntamenti futuri. Il reset demo conserva per ID le guide collegate agli account. Le guide attive così conservate partecipano alla nuova programmazione. Se una guida museale viene disattivata dopo avere riassegnato gli impegni futuri, il suo account viene disattivato nella stessa transazione e le assegnazioni passate restano consultabili dal gestionale. La riattivazione dell’account richiede una guida attiva e un intervento esplicito dell’amministratore. [Aggiornamento e comandi CLI](README.md#aggiornamento-alla-gestione-utenti)
+
+### Casi d’uso UML
+
+```mermaid
+flowchart LR
+    V[Visitatore pubblico]
+    A[Amministratore]
+    O[Operatore]
+    G[Guida]
+    subgraph Museo Atlante
+        P([Consulta il catalogo e prenota])
+        B([Accede e cambia la propria password])
+        L([Consulta dashboard e prenotazioni operative])
+        C([Pianifica attività e assegna guide])
+        D([Gestisce account e configurazione])
+        E([Consulta importi e indicatori economici])
+        F([Consulta la propria agenda])
+    end
+    V --- P
+    A --- B & L & C & D & E
+    O --- B & L & C
+    G --- B & F
+```
+
+### Autenticazione, autorizzazione e dati
+
+Il login verifica l’hash scrypt e lo stato dell’account. Il cookie Flask firmato contiene l’identità e la versione della sessione. Per ogni richiesta protetta il server legge l’account corrente, applica una matrice statica di permessi e controlla il token CSRF per le scritture. Un cambio ruolo si applica alla richiesta successiva anche per una sessione già aperta. Cambio password, reset della password e disattivazione incrementano la versione e revocano i cookie precedenti. Dopo il cambio della propria password il browser riceve un nuovo cookie e un nuovo token. Gli username e le associazioni univoche, l’ultimo amministratore attivo e i vincoli sul proprio account sono controllati sotto `BEGIN IMMEDIATE`.
+
+Le API del registro e delle singole sessioni, inclusa la rotta legacy `/api/admin/visite/{id}/prenotazioni`, proiettano per l’operatore soltanto i dati necessari alla gestione dei gruppi. Le categorie sono accompagnate dalle quantità, mentre le righe economiche, i prezzi e i supplementi economici rimangono riservati. Anche la query della dashboard operatore omette la somma degli importi. La guida riceve orari e conteggi aggregati sulle sessioni associate al suo account. L’API dell’agenda usa la relazione lato server e non espone nominativi, email o codici dei visitatori.
+
+```mermaid
+sequenceDiagram
+    actor Persona
+    participant Browser
+    participant Flask
+    participant SQLite
+    Persona->>Browser: Inserisce username e password
+    Browser->>Flask: POST login con token CSRF
+    Flask->>SQLite: Legge account, stato e hash
+    Flask->>Flask: Verifica le credenziali
+    Flask-->>Browser: Cookie firmato e destinazione del ruolo
+    Browser->>Flask: Richiesta a una rotta riservata
+    Flask->>SQLite: Rilegge stato, ruolo e versione
+    Flask->>Flask: Controlla matrice dei permessi e CSRF sulle scritture
+    alt Autorizzata
+        Flask-->>Browser: Dati consentiti al ruolo
+    else Identità assente o sessione revocata
+        Flask-->>Browser: HTTP 401
+    else Permesso assente o token CSRF errato
+        Flask-->>Browser: HTTP 403
+    end
+```
+
+| API o pagina | Contratto |
+| --- | --- |
+| `GET /api/admin/sessione`, `POST /api/admin/login` | Stato della sessione, token e profilo essenziale. Il login restituisce la destinazione autorizzata. |
+| `GET /api/admin/utenti`, `POST /api/admin/utenti`, `PATCH /api/admin/utenti/{id}` | Gestione account per amministratori con CSRF sulle scritture. |
+| `POST /api/admin/profilo/password` e `/admin/profilo` | Cambio password per il proprio account con verifica della password attuale e nuova conferma. |
+| `GET /api/admin/appuntamenti` e `/admin/appuntamenti` | Agenda della guida autenticata. Il parametro `periodo` accetta `oggi`, `7`, `30` o `storico`. |
+| Dashboard, registro e prenotazioni per singola sessione | Le risposte amministrative sono complete. Quelle dell’operatore sono operative. |
+
+Il prototipo mantiene ruoli fissi, cookie di sessione firmati e credenziali locali gestite dall’amministratore. Un impiego su Internet richiederebbe HTTPS, un server di produzione, protezioni aggiuntive per il login e, secondo le esigenze, audit degli accessi e delle modifiche amministrative.
+
+### Esito delle verifiche RBAC
+
+La suite completa contiene 155 test. I casi positivi coprono login, pianificazione operatore, agenda personale, cambio password, migrazione e reset demo. I casi negativi verificano CSRF, accessi diretti, dati economici assenti nelle risposte operative e legacy, isolamento delle guide, associazioni duplicate e revoca delle sessioni. Due amministratori che tentano di disattivarsi a vicenda lasciano un amministratore attivo. Un errore simulato dopo le modifiche RBAC verifica la conservazione dello schema precedente e del backup.
+
+Su una copia Docker del database di `0dad8c5`, il backup coincideva con il database precedente. La migrazione ha conservato l’account e tutti i dati museali, incluse 1.125 prenotazioni. La seconda esecuzione ha riconosciuto lo schema aggiornato e `verifica-dati` ha riportato 0 incongruenze e 0 osservazioni legacy. Un reset di prova separato ha conservato l’account guida e lo stesso profilo associato. Per la build nell’ambiente Cloud è stato necessario montare il certificato del proxy come segreto di build.
+
+Il collaudo RBAC in Chromium ha superato i viewport 1536×864 e 390×844 su Docker Compose. Il collaudo di regressione del sito pubblico e del gestionale amministrativo ha superato i sei viewport esistenti. [Utenti](docs/screenshot/utenti-admin.png) · [Dashboard amministratore](docs/screenshot/dashboard.png) · [Dashboard operatore](docs/screenshot/dashboard-operatore.png) · [Agenda guida](docs/screenshot/agenda-guida.png)
