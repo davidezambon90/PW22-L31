@@ -610,7 +610,7 @@ async function calcola() {
   const dati = datiPreventivo();
   const posti = contaPartecipanti(dati.quantita_tariffe);
   if (!Number.isInteger(posti) || posti < 1 || posti > postiDisponibili()
-      || campiTariffa.some((campo) => !campo.validity.valid)
+      || campiTariffa.some((campo) => !campo.disabled && !campo.validity.valid)
       || (!el("campo-audioguide").hidden && !audioguide.validity.valid)) {
     azzeraPreventivo();
     mostraEsito(el("stato-prenota"), "Indica quantità intere da 1 a " + postiDisponibili() + " partecipanti e verifica le audioguide.", true);

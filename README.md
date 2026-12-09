@@ -1,10 +1,24 @@
 # PW22-L31 – Museo Atlante (MuseoDigitale)
 
-**Versione finale del prototipo — riferimento applicativo `d75b31e`.** Per architettura, modello ER delle 12 tabelle, diagrammi, API, ruoli e collaudo consultare [ARCHITETTURA.md](docs/ARCHITETTURA.md). Il [diario tecnico](DOCUMENTAZIONE.md) conserva le milestone storiche.
+**Versione 1.0.1 del prototipo — correzione applicativa [`c398e47`](https://github.com/davidezambon90/PW22-L31/commit/c398e47fcbb7965951d62cad02aa55ee47a12815).** Per architettura, modello ER delle 12 tabelle, diagrammi, API, ruoli e collaudo consultare [ARCHITETTURA.md](docs/ARCHITETTURA.md). Il [diario tecnico](DOCUMENTAZIONE.md) conserva le milestone storiche.
 
 MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico distingue collezione permanente, visite guidate e mostre e permette di consultare gli appuntamenti per giorno, prenotare accessi combinati con tariffe miste e inviare richieste di informazioni. Il personale gestisce orari, programmazione, guide, mostre, tariffe e registro delle prenotazioni nell’area amministrativa.
 
 Da **La tua opinione** i visitatori possono compilare un questionario privato dopo la visita. Il gestionale mostra gli indicatori di soddisfazione al personale autorizzato.
+
+## Aggiornamento dalla v1.0.0 alla v1.0.1
+
+La correzione permette di calcolare il preventivo anche quando si prenota l'ultimo posto disponibile oppure esattamente dieci partecipanti. Restano validi il limite massimo di dieci persone e le verifiche di capienza lato server. Nessuna modifica alle API o al database.
+
+```powershell
+git fetch origin
+git switch main
+git pull --ff-only origin main
+docker compose up -d --build app
+docker compose exec app flask --app museodigitale verifica-dati
+```
+
+Conserva lo stesso volume e la stessa SECRET_KEY; non sono necessarie migrazioni da v1.0.0 né rigenerazioni del dataset. Per i risultati del collaudo, incluso ciò che resta da rieseguire, consultare il [diario tecnico](DOCUMENTAZIONE.md#correzione-v101--validazione-del-preventivo-a-capienza-raggiunta).
 
 ## Windows 11 con Docker Desktop
 
@@ -181,7 +195,7 @@ Il ripristino riporta il database allo stato precedente al reset. La verifica pu
 
 Flask usa il proprio server di sviluppo per l’esecuzione locale. Il login amministrativo è privo di rate limiting. Un’eventuale pubblicazione su Internet richiederebbe un server adatto alla produzione, HTTPS e ulteriori protezioni per autenticazione ed esposizione del servizio.
 
-Un caso limite noto del preventivo con un solo posto residuo è descritto in [ARCHITETTURA.md](docs/ARCHITETTURA.md#limiti-noti-e-sviluppi-futuri). Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
+Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
 
 ## Test e materiale per la relazione
 
