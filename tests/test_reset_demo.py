@@ -7,8 +7,8 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from museodigitale.modelli import Amministratore, OrarioMuseo, Prenotazione, Sessione, VoceListino, db
-from museodigitale import reset_demo, servizi
+from museodigitale.modelli import Amministratore, Feedback, OrarioMuseo, Prenotazione, Sessione, VoceListino, db
+from museodigitale import feedback, reset_demo, servizi
 from museodigitale.pianificazione import limiti_giorno
 
 RIFERIMENTO = "2035-06-08"
@@ -65,6 +65,18 @@ def test_reset_riproducibile_e_con_orari_personalizzati(app, account_admin, monk
         assert db.session.get(OrarioMuseo, 2).ultimo_ingresso == "14:30"
         assert db.session.get(VoceListino, "famiglia").prezzo_cent == 3300
     inizio, fine = limiti_giorno(RIFERIMENTO)
+    with app.app_context():
+        statistiche = feedback.panoramica(inizio, storico_intero=True)
+        assert 25 <= statistiche["tasso_risposta"] <= 35
+        assert statistiche["feedback_ricevuti"] == len(dati["feedback"])
+        campione = list(db.session.scalars(select(Feedback)))
+        assert {risposta.punteggio_complessivo for risposta in campione} == {1, 2, 3, 4, 5}
+        assert any(risposta.note for risposta in campione)
+        for risposta in campione:
+            ordine = db.session.get(Prenotazione, risposta.prenotazione_id)
+            accessi = [db.session.get(Sessione, ident) for ident in (ordine.sessione_id, ordine.sessione_mostra_id) if ident]
+            assert ordine.annullata_il is None
+            assert feedback.termine_accessi(*accessi) <= risposta.creato_il <= inizio
     monkeypatch.setattr(servizi, "ora_utc", lambda: inizio + timedelta(hours=12))
     with app.app_context():
         sessioni = db.session.execute(select(Sessione, servizi.posti_attivi_sessione())).all()
@@ -95,6 +107,18 @@ def test_reset_riproducibile_e_con_orari_personalizzati(app, account_admin, monk
         assert not codici.intersection(db.session.scalars(select(Prenotazione.codice_hash)))
     assert app.test_cli_runner().invoke(args=["seed-demo"]).exit_code == 0
     assert dati == fotografia(percorso)
+
+
+def test_reset_protegge_feedback_manual(app):
+    app.config["MUSEO_AMBIENTE_DEMO"] = True
+    assert rigenera(app).exit_code == 0
+    with app.app_context():
+        risposta = db.session.scalar(select(Feedback))
+        risposta.note = "Osservazione aggiunta manualmente"
+        db.session.commit()
+    prima = fotografia(app.config["DATABASE_PATH"])
+    assert "origine incerta" in rigenera(app).output
+    assert fotografia(app.config["DATABASE_PATH"]) == prima
 
 
 def test_reset_protegge_dati_manual_e_richiede_due_conferme(app, crea_visita):

@@ -11,7 +11,7 @@ from flask.cli import with_appcontext
 from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 
-from .modelli import OrarioMuseo, RichiestaInformazioni, RigaTariffaria, VoceListino, db
+from .modelli import Feedback, OrarioMuseo, RichiestaInformazioni, RigaTariffaria, VoceListino, db
 from .orari import inizializza_orari
 from .tariffe import inizializza_listino
 
@@ -34,6 +34,8 @@ def schema_precedente(connessione):
         return "listino"
     if _account_precedenti(connessione):
         return "utenti"
+    if not ispettore.has_table("feedback"):
+        return "feedback"
     return None
 
 
@@ -157,14 +159,16 @@ def migra_db():
             elif versione == "sessioni":
                 _estendi_schema(connessione)
             _estendi_account(connessione)
-            if versione not in {"tariffe", "listino", "utenti"}:
+            if versione not in {"tariffe", "listino", "utenti", "feedback"}:
                 OrarioMuseo.__table__.create(connessione, checkfirst=True)
                 RichiestaInformazioni.__table__.create(connessione, checkfirst=True)
                 inizializza_orari(connessione)
             # Gli ordini anteriori alla biglietteria restano senza righe ricostruite.
-            RigaTariffaria.__table__.create(connessione, checkfirst=True)
-            VoceListino.__table__.create(connessione, checkfirst=True)
-            inizializza_listino(connessione)
+            if versione != "feedback":
+                RigaTariffaria.__table__.create(connessione, checkfirst=True)
+                VoceListino.__table__.create(connessione, checkfirst=True)
+                inizializza_listino(connessione)
+            Feedback.__table__.create(connessione, checkfirst=True)
             if connessione.exec_driver_sql("PRAGMA foreign_key_check").first():
                 raise click.ClickException(f"Chiavi esterne incoerenti. Backup disponibile in {destinazione}.")
     except (SQLAlchemyError, OSError, sqlite3.Error) as errore:

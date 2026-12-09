@@ -10,7 +10,11 @@ from flask.cli import with_appcontext
 from sqlalchemy import select
 
 from . import museo, orari, pianificazione, servizi, tariffe
-from .modelli import Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni, Sessione, Visita, db
+from .feedback import termine_accessi
+from .modelli import (
+    CAMPI_PUNTEGGIO, Feedback, Guida, MostraTemporanea, Prenotazione, Programmazione,
+    RichiestaInformazioni, Sessione, Visita, db,
+)
 
 PREFISSO_DEMO = "atlante-demo-v2-"
 PREFISSO_PRECEDENTE = "atlante-demo-v1-"
@@ -546,7 +550,7 @@ def _mostre_definitive(oggi, adesso):
     return mostre
 
 
-def genera_definitivo(oggi, casuale, *, guide_conservate=()):
+def genera_definitivo(oggi, casuale, casuale_feedback, *, guide_conservate=()):
     """Rigenera il calendario e le prenotazioni usando i componenti del seed esistente."""
     adesso = _orario(oggi, "00:00")
     collezione, guide = _crea_collezione_e_guide(guide_conservate)
@@ -588,6 +592,40 @@ def genera_definitivo(oggi, casuale, *, guide_conservate=()):
     _inserisci_prenotazioni(sessioni, adesso, casuale, definitive=True)
     _richieste_demo(adesso, numero=30)
     db.session.flush()
+    _inserisci_feedback(sessioni, adesso, casuale_feedback)
+    return adesso
+
+
+def _inserisci_feedback(sessioni, adesso, casuale):
+    """Campiona il 30% degli idonei usando un flusso casuale dedicato."""
+    per_id = {sessione.id: sessione for sessione in sessioni}
+    idonee = []
+    for ordine in db.session.scalars(select(Prenotazione).where(
+        Prenotazione.annullata_il.is_(None)
+    ).order_by(Prenotazione.id)):
+        fine = termine_accessi(per_id[ordine.sessione_id], per_id.get(ordine.sessione_mostra_id))
+        if fine <= adesso:
+            idonee.append((ordine.id, fine))
+    osservazioni = (
+        "Il confronto tra le carte nautiche di epoche diverse mi è piaciuto.",
+        "Aggiungerei una freccia per indicare il passaggio alla sala successiva.",
+        "Il personale ci ha dato indicazioni chiare già all’ingresso.",
+        "Mi sarebbe piaciuto fermarmi di più davanti ai modelli delle navi.",
+        "La spiegazione sugli strumenti di bordo era facile da seguire.",
+        "Metterei qualche seduta in più lungo il percorso.",
+    )
+    for ordine_id, fine in casuale.sample(idonee, round(len(idonee) * 0.30)):
+        complessivo = casuale.choices(range(1, 6), weights=(3, 8, 17, 40, 32))[0]
+        punteggi = {
+            campo: min(5, max(1, complessivo + casuale.choice((-1, 0, 0, 0, 1))))
+            for campo in CAMPI_PUNTEGGIO[:-1]
+        }
+        attesa = casuale.randint(0, min(int((adesso - fine).total_seconds()), 4 * 86400))
+        db.session.add(Feedback(
+            prenotazione_id=ordine_id, creato_il=fine + timedelta(seconds=attesa),
+            punteggio_complessivo=complessivo, **punteggi,
+            note=casuale.choice(osservazioni) if casuale.random() < 0.40 else None,
+        ))
 
 
 def _programma_mensile_definitivo(oggi, visite, guide, aperti):

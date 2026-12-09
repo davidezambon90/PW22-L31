@@ -17,6 +17,7 @@
     </header>
     <nav class="nav-gestione" aria-label="Sezioni amministrative">
       <button type="button" data-vista="panoramica" aria-pressed="true">Panoramica</button>
+      {% if completo %}<button type="button" data-vista="feedback" aria-pressed="false">Feedback</button>{% endif %}
       <button type="button" data-vista="sessioni" aria-pressed="false">Sessioni</button>
       <button type="button" data-vista="prenotazioni" aria-pressed="false">Prenotazioni</button>
       <button type="button" data-vista="programmazioni" aria-pressed="false">Programmazione</button>
@@ -58,6 +59,14 @@
         {% else %}<div class="scheda"><dt>Prenotazioni annullate</dt><dd id="prenotazioni_annullate">—</dd></div>{% endif %}
         <div class="scheda"><dt>Audioguide richieste</dt><dd id="audioguide_totali">—</dd></div>
       </dl>
+      <div class="scheda pannello-admin">
+        <h2>Soddisfazione dei visitatori</h2>
+        <p class="nota">Visite concluse negli ultimi 30 giorni.</p>
+        <dl class="indicatori indicatori-feedback">
+          <div class="scheda"><dt>Soddisfazione complessiva</dt><dd id="soddisfazione_media">—</dd></div>
+          <div class="scheda"><dt>Feedback ricevuti</dt><dd id="feedback_ricevuti">—</dd></div>
+        </dl>
+      </div>
       <div class="scheda pannello-admin">
         <h2>Prenotazioni per fascia oraria</h2>
         <p id="stato-distribuzione" class="nota"></p>
@@ -367,7 +376,10 @@
       </div>
     </section>
     {% endif %}
-    {% if completo %}{% include "_utenti.html" %}{% endif %}
+    {% if completo %}
+      {% include "_utenti.html" %}
+      {% include "_feedback_admin.html" %}
+    {% endif %}
     <noscript>Attiva JavaScript per usare l’amministrazione.</noscript>
     </div>
   </div>

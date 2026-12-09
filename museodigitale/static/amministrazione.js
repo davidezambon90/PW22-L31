@@ -3,6 +3,7 @@ import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.j
 import { collegaTariffe } from "./listino-admin.js";
 import { collegaGestione } from "./gestione.js";
 import { collegaUtenti } from "./utenti.js";
+import { collegaFeedback } from "./feedback-admin.js";
 
 const API = "/api/admin";
 const elemento = (id) => document.getElementById(id);
@@ -59,6 +60,7 @@ function attivaVista(tipo) {
     panoramica: caricaDashboard, prenotazioni: gestione.caricaPrenotazioni,
     guide: gestione.caricaGuide, mostre: gestione.caricaMostre,
     orari: caricaOrari, informazioni: caricaInformazioni, tariffe: caricaTariffe, utenti: caricaUtenti,
+    feedback: caricaFeedback,
   };
   if (caricatori[tipo]) caricatori[tipo]();
   else caricaLista(tipo);
@@ -152,7 +154,9 @@ async function caricaOpzioniVisite() {
     [filtri.elements.visita_id, "Tutti i tipi di visita"],
     [formSessione.elements.visita_id, "Seleziona un tipo di visita"],
     [formRegola.elements.visita_id, "Seleziona un tipo di visita"],
+    [elemento("feedback-esperienza"), "Tutte"],
   ]) {
+    if (!select) continue;
     const selezionata = select.value;
     select.replaceChildren(new Option(etichetta, ""));
     for (const visita of visite) select.add(new Option(visita.titolo, visita.id));
@@ -478,6 +482,7 @@ async function inizializza() {
 }
 
 const caricaDashboard = collegaPanoramica(gestisciErrore);
+const caricaFeedback = elemento("vista-feedback") && collegaFeedback(gestisciErrore);
 const caricaTariffe = elemento("vista-tariffe") && collegaTariffe(scrivi, gestisciErrore);
 const caricaUtenti = elemento("vista-utenti") && collegaUtenti(scrivi, gestisciErrore, () => utenteId);
 const caricaOrari = collegaOrari(scrivi, gestisciErrore);

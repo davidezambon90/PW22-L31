@@ -362,27 +362,34 @@ def prenota(dati):
     return {"codice": codice, campo: sessione_id, **riepilogo, "messaggio_pagamento": MESSAGGIO_PAGAMENTO}
 
 
-def annulla(dati):
-    """Libera i posti e conserva la prenotazione annullata nello storico."""
+def credenziali_prenotazione(dati):
+    """Prepara la stessa coppia codice ed email per feedback e annullamento."""
     codice = testo_obbligatorio(dati, "codice", 22)
     if not FORMATO_CODICE.fullmatch(codice):
         raise ErroreApplicativo(400, "dati_non_validi", "Il codice deve avere 22 caratteri validi.")
-    email = email_normalizzata(dati)
+    return hash_codice(codice), email_normalizzata(dati)
 
+
+def identifica_prenotazione(credenziali):
+    """Cerca la prenotazione senza distinguere quale credenziale non corrisponde."""
+    codice, email = credenziali
+    prenotazione = db.session.scalar(select(Prenotazione).where(
+        Prenotazione.codice_hash == codice, Prenotazione.email == email,
+    ))
+    if prenotazione is None:
+        raise ErroreApplicativo(404, "prenotazione_inesistente", "Codice o email non corrispondenti.")
+    return prenotazione
+
+
+def annulla(dati):
+    """Libera i posti e conserva la prenotazione annullata nello storico."""
+    credenziali = credenziali_prenotazione(dati)
     with transazione_scrittura():
-        query = (
-            select(Prenotazione, Sessione.inizio_utc)
-            .join(Sessione, Sessione.id == Prenotazione.sessione_id)
-            .where(Prenotazione.codice_hash == hash_codice(codice), Prenotazione.email == email)
-        )
-        riga = db.session.execute(query).one_or_none()
-        if riga is None:
-            raise ErroreApplicativo(404, "prenotazione_inesistente", "Codice o email non corrispondenti.")
-        prenotazione, inizio = riga
+        prenotazione = identifica_prenotazione(credenziali)
         if prenotazione.annullata_il is not None:
             return
         adesso = ora_utc()
-        if inizio <= adesso:
+        if db.session.get(Sessione, prenotazione.sessione_id).inizio_utc <= adesso:
             raise ErroreApplicativo(409, "visita_iniziata", "La visita è già iniziata.")
         prenotazione.annullata_il = adesso
 

@@ -14,17 +14,17 @@ from flask.cli import with_appcontext
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import servizi
+from . import feedback, servizi
 from .dimostrazione import MARCA_RESET, genera_definitivo
 from .integrita import controlla_integrita, stampa_integrita
 from .migrazione import salva_backup
 from .modelli import (
-    Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni,
+    Feedback, Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni,
     RigaTariffaria, Sessione, Utente, Visita, db,
 )
 
 # Ordine di cancellazione dalle tabelle figlie alle tabelle padre.
-OPERATIVE = (RigaTariffaria, Prenotazione, Sessione, Programmazione, MostraTemporanea,
+OPERATIVE = (Feedback, RigaTariffaria, Prenotazione, Sessione, Programmazione, MostraTemporanea,
              Visita, Guida, RichiestaInformazioni)
 PRIMO_CONTATTO = "atlante-contatto-1"
 
@@ -40,6 +40,9 @@ def _fotografia():
             select(tabella).order_by(*tabella.primary_key.columns)
         ).mappings()]
         conteggi[tabella.name] = len(righe)
+        # Una tabella nuova e vuota conserva la firma dei dataset già riconosciuti.
+        if modello is Feedback and not righe:
+            continue
         if modello is RichiestaInformazioni:
             for riga in righe:
                 codice = riga["codice_demo"] or ""
@@ -52,11 +55,17 @@ def _fotografia():
     return conteggi, firma, firma_salvata
 
 
-def _riepilogo(oggi):
+def _riepilogo(oggi, riferimento):
     """Conta record e posti residui effettivi nei primi sette e trenta giorni."""
     conteggi, _, _ = _fotografia()
     for tabella, totale in conteggi.items():
         click.echo(f"{tabella}: {totale}")
+    indicatori = feedback.panoramica(riferimento, storico_intero=True)
+    click.echo(f"Prenotazioni idonee al feedback: {indicatori['prenotazioni_idonee']}.")
+    if indicatori["tasso_risposta"] is not None:
+        click.echo(f"Tasso di risposta: {indicatori['tasso_risposta']:.2f}%.")
+    if indicatori["soddisfazione_media"] is not None:
+        click.echo(f"Soddisfazione complessiva: {indicatori['soddisfazione_media']:.2f}/5.")
     formule = Counter(db.session.scalars(select(Prenotazione.formula)))
     annullate = db.session.scalar(select(db.func.count()).select_from(Prenotazione)
                                   .where(Prenotazione.annullata_il.is_not(None)))
@@ -120,14 +129,14 @@ def reset_demo(seed, data_riferimento, tutti_dati_operativi):
                 db.session.execute(istruzione)
             if guide:
                 click.echo(f"Profili guida associati conservati: {len(guide)}.")
-            genera_definitivo(oggi, Random(seed), guide_conservate=guide)
-            errori, legacy = controlla_integrita()
+            riferimento = genera_definitivo(oggi, Random(seed), Random(f"feedback:{seed}"), guide_conservate=guide)
+            errori, legacy = controlla_integrita(riferimento_feedback=riferimento)
             stampa_integrita(errori, legacy)
             if errori:
                 raise click.ClickException("Rigenerazione annullata. I dati precedenti sono stati conservati.")
             contatto = db.session.scalar(select(RichiestaInformazioni).where(RichiestaInformazioni.codice_demo == PRIMO_CONTATTO))
             contatto.codice_demo = _fotografia()[1]
-            _riepilogo(oggi)
+            _riepilogo(oggi, riferimento)
         click.echo(f"Dataset rigenerato. Seed {seed}, data di riferimento {oggi}.")
     except (servizi.ErroreApplicativo, SQLAlchemyError, OSError, sqlite3.Error) as errore:
         raise click.ClickException(f"Rigenerazione interrotta. Dati precedenti conservati. {errore}") from errore

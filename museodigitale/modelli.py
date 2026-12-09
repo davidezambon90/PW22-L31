@@ -131,6 +131,38 @@ class Prenotazione(db.Model):
     )
 
 
+CAMPI_PUNTEGGIO = (
+    "punteggio_prenotazione", "punteggio_informazioni", "punteggio_accoglienza",
+    "punteggio_organizzazione", "punteggio_contenuti", "punteggio_orari",
+    "punteggio_qualita_prezzo", "punteggio_complessivo",
+)
+
+
+class Feedback(db.Model):
+    """Un questionario per prenotazione, con risposte obbligatorie e nota facoltativa."""
+
+    __tablename__ = "feedback"
+    __table_args__ = (
+        *(CheckConstraint(f"typeof({campo}) = 'integer' AND {campo} BETWEEN 1 AND 5",
+                          name=f"{campo}_valido") for campo in CAMPI_PUNTEGGIO),
+        CheckConstraint("note IS NULL OR (length(note) <= 1000 AND instr(note, char(0)) = 0)",
+                        name="feedback_note_valide"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    prenotazione_id: Mapped[int] = mapped_column(ForeignKey("prenotazioni.id", ondelete="RESTRICT"), unique=True)
+    punteggio_prenotazione: Mapped[int]
+    punteggio_informazioni: Mapped[int]
+    punteggio_accoglienza: Mapped[int]
+    punteggio_organizzazione: Mapped[int]
+    punteggio_contenuti: Mapped[int]
+    punteggio_orari: Mapped[int]
+    punteggio_qualita_prezzo: Mapped[int]
+    punteggio_complessivo: Mapped[int]
+    note: Mapped[str | None] = mapped_column(db.Text)
+    creato_il: Mapped[datetime]
+
+
 class VoceListino(db.Model):
     """Importo corrente, indipendente dalle righe storiche delle prenotazioni."""
 

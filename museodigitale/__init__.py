@@ -48,6 +48,8 @@ def create_app(config=None):
     app.config["SQLALCHEMY_DATABASE_URI"] = URL.create("sqlite", database=str(percorso))
     # Il driver lascia al servizio il controllo del BEGIN IMMEDIATE delle scritture.
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+        # Le eccezioni SQL non devono registrare email o credenziali nei log.
+        "hide_parameters": True,
         "connect_args": {
             "autocommit": sqlite3.LEGACY_TRANSACTION_CONTROL,
             "timeout": app.config["SQLITE_TIMEOUT"],

@@ -6,7 +6,8 @@ const API = "/api/admin";
 export function collegaPanoramica(gestisciErrore) {
   const filtri = el("filtri-dashboard");
   const esito = el("stato-dashboard");
-  const interi = ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali", "posti_disponibili"];
+  const interi = ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali", "posti_disponibili",
+    "feedback_ricevuti"];
   let progressivo = 0;
 
   async function carica() {
@@ -34,6 +35,8 @@ export function collegaPanoramica(gestisciErrore) {
       const annullate = el("prenotazioni_annullate");
       if (annullate) annullate.textContent = dati.prenotazioni_annullate.toLocaleString("it-IT");
       el("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
+      el("soddisfazione_media").textContent = dati.soddisfazione_media === null
+        ? "—" : dati.soddisfazione_media.toLocaleString("it-IT") + " / 5";
       el("tasso_occupazione").textContent = dati.tasso_occupazione === null ? "—"
         : (dati.tasso_occupazione / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });
       mostraDistribuzione(dati.per_fascia);

@@ -1,4 +1,4 @@
-"""Verifiche di sola lettura per calendario, capienza e storico tariffario."""
+"""Verifiche di sola lettura per calendario, capienza, storico tariffario e feedback."""
 
 from collections import Counter
 from datetime import timedelta
@@ -8,8 +8,8 @@ from flask.cli import with_appcontext
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from . import orari, servizi, tariffe
-from .modelli import Guida, MostraTemporanea, Prenotazione, Sessione, db
+from . import feedback, orari, servizi, tariffe
+from .modelli import CAMPI_PUNTEGGIO, Feedback, Guida, MostraTemporanea, Prenotazione, Sessione, db
 
 
 def _controlla_sessioni(sessioni, mostre, errori, legacy):
@@ -126,7 +126,35 @@ def _controlla_prenotazioni(sessioni, errori, legacy):
             errori.append(f"Sessione {sessione.id}: capienza superata ({occupati[sessione.id]}/{sessione.capienza}).")
 
 
-def controlla_integrita():
+def _controlla_feedback(sessioni, errori, riferimento):
+    """Verifica le regole del questionario e la compatibilità con gli accessi registrati."""
+    prenotazioni_risposte = set()
+    for risposta, ordine in db.session.execute(
+        select(Feedback, Prenotazione).outerjoin(Prenotazione, Prenotazione.id == Feedback.prenotazione_id)
+    ):
+        identificativo = f"Feedback {risposta.id}"
+        if risposta.prenotazione_id in prenotazioni_risposte:
+            errori.append(f"{identificativo}: prenotazione già valutata.")
+        prenotazioni_risposte.add(risposta.prenotazione_id)
+        punteggi = (getattr(risposta, campo) for campo in CAMPI_PUNTEGGIO)
+        if any(type(valore) is not int or not 1 <= valore <= 5 for valore in punteggi):
+            errori.append(f"{identificativo}: punteggio non valido.")
+        if risposta.note is not None and (len(risposta.note) > 1000 or "\0" in risposta.note):
+            errori.append(f"{identificativo}: osservazioni non valide.")
+        if ordine is None:
+            continue  # La chiave mancante è già segnalata da SQLite.
+        if ordine.annullata_il is not None:
+            errori.append(f"{identificativo}: prenotazione annullata.")
+        accessi = [sessioni.get(ordine.sessione_id)]
+        if ordine.sessione_mostra_id is not None:
+            accessi.append(sessioni.get(ordine.sessione_mostra_id))
+        if all(accessi) and risposta.creato_il < feedback.termine_accessi(*accessi):
+            errori.append(f"{identificativo}: compilato prima del termine degli accessi.")
+        if riferimento is not None and risposta.creato_il > riferimento:
+            errori.append(f"{identificativo}: compilato dopo l'istante di riferimento.")
+
+
+def controlla_integrita(*, riferimento_feedback=None):
     """Restituisce violazioni e osservazioni legacy senza scrivere sul database."""
     errori = [
         f"{tabella}, record {record}: riferimento mancante a {destinazione}."
@@ -143,6 +171,7 @@ def controlla_integrita():
     sessioni = {s.id: s for s in db.session.scalars(select(Sessione).order_by(Sessione.inizio_utc, Sessione.id))}
     _controlla_sessioni(sessioni, {mostra.visita_id: mostra for mostra in mostre}, errori, legacy)
     _controlla_prenotazioni(sessioni, errori, legacy)
+    _controlla_feedback(sessioni, errori, riferimento_feedback)
     return errori, legacy
 
 

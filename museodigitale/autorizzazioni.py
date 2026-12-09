@@ -17,7 +17,7 @@ OPERATIVE = {
 RISERVATE_AMMINISTRATORE = {
     "listino_amministrativo", "modifica_tariffa", "nuova_guida", "aggiorna_guida",
     "aggiorna_orari", "richieste_amministrative", "gestisci_richiesta",
-    "utenti", "nuovo_utente", "aggiorna_utente",
+    "utenti", "nuovo_utente", "aggiorna_utente", "feedback_admin",
 }
 PERMESSI = {
     "amministratore": COMUNI | OPERATIVE | RISERVATE_AMMINISTRATORE,

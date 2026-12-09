@@ -3,7 +3,7 @@
 from flask import Blueprint, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, autorizzazioni, informazioni, museo, orari, pianificazione, servizi, tariffe
+from . import autenticazione, autorizzazioni, feedback, informazioni, museo, orari, pianificazione, servizi, tariffe
 from . import utenti as gestione_utenti
 
 pagine = Blueprint("pagine", __name__)
@@ -55,6 +55,29 @@ def catalogo():
     return render_template("catalogo.html", listino=tariffe.listino(per_pagina=True))
 
 
+@pagine.get("/feedback")
+def pagina_feedback():
+    return render_template("feedback.html", domande=feedback.DOMANDE, scala=feedback.SCALA)
+
+
+@api.after_request
+def cache_feedback(risposta):
+    if request.endpoint in {"api.verifica_feedback", "api.invia_feedback"}:
+        risposta.headers["Cache-Control"] = "no-store"
+    return risposta
+
+
+@api.post("/feedback/verifica")
+def verifica_feedback():
+    return jsonify(feedback.verifica(corpo_json()))
+
+
+@api.post("/feedback")
+def invia_feedback():
+    feedback.registra(corpo_json())
+    return jsonify(registrato=True), 201
+
+
 @api.get("/visite")
 def visite_pubbliche():
     return jsonify(servizi.elenco_appuntamenti_legacy(solo_future=True))
@@ -92,8 +115,11 @@ def amministrazione():
         return redirect(url_for("pagine.pagina_login"))
     if utente.ruolo == "guida":
         return redirect(_destinazione(utente))
-    return render_template("amministrazione.html", utente=gestione_utenti.rappresenta(utente), ruoli=autorizzazioni.RUOLI,
-                           completo=utente.ruolo == "amministratore")
+    completo = utente.ruolo == "amministratore"
+    return render_template(
+        "amministrazione.html", utente=gestione_utenti.rappresenta(utente), ruoli=autorizzazioni.RUOLI,
+        completo=completo, formule_feedback=feedback.FORMULE, domande_feedback=feedback.DOMANDE,
+    )
 
 
 @pagine.get("/admin/appuntamenti")
@@ -187,10 +213,16 @@ def prenotazioni_admin(visita_id):
 
 @admin.get("/dashboard")
 def dashboard():
-    return jsonify(servizi.indicatori_dashboard(
+    indicatori = servizi.indicatori_dashboard(
         request.args.get("periodo", "futuro"), request.args.get("da"), request.args.get("a"),
         request.args.get("modalita", ""), request.args.get("categoria", ""), economica=_accesso_economico(),
-    ))
+    )
+    return jsonify({**indicatori, **feedback.panoramica()})
+
+
+@admin.get("/feedback")
+def feedback_admin():
+    return jsonify(feedback.riepilogo(request.args))
 
 
 def _pagina_richiesta():

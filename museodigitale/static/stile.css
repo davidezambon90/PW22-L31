@@ -541,3 +541,48 @@ summary { cursor: pointer; }
   .contatore { grid-template-columns: 1.95rem 2rem 1.95rem; }
   .prezzo-biglietto, .prezzo-biglietto small { font-size: .75rem; }
 }
+
+/* Questionario pubblico e grafici del gestionale. */
+@media (min-width: 1440px) {
+  .admin > .nav-gestione:has([data-vista="feedback"]) button { padding-inline: .55rem; }
+}
+.questionario { max-width: 56rem; padding-block: clamp(2rem, 5vw, 4rem); }
+.questionario h1 { font-size: clamp(2.55rem, 5vw, 4.65rem); }
+.questionario-introduzione { margin-block: .65rem 1.65rem; }
+.questionario .scheda { padding: clamp(1rem, 3vw, 1.65rem); }
+.questionario-accesso { max-width: 39rem; display: grid; gap: .85rem; }
+.questionario h2 { font-size: clamp(1.7rem, 3vw, 2.45rem); }
+.questionario-riepilogo { margin-bottom: 1.25rem; }
+#feedback-esperienze { margin-top: .65rem; font-weight: 750; }
+.questionario-riepilogo h3 { margin-top: 1rem; font-size: 1.2rem; }
+.questionario-scala { display: flex; flex-wrap: wrap; gap: .35rem 2rem; padding-left: 1.4rem; margin-block: .55rem 0; font-size: .9rem; }
+.questionario-scala li::marker { font-weight: 750; }
+.domanda-feedback legend { padding-inline: .5rem; font-size: 1rem; }
+.opzioni-feedback { display: grid; grid-template-columns: repeat(5, minmax(0, 4.75rem)); gap: .45rem; }
+.opzioni-feedback label {
+  display: flex; justify-content: center; align-items: center; gap: .28rem;
+  min-height: 2.75rem; border: 1px solid #9cafa2; border-radius: .4rem; cursor: pointer;
+}
+.opzioni-feedback input { margin: 0; flex: none; }
+.opzioni-feedback label:has(input:checked) { background: var(--verde-tenue); border-color: var(--verde); }
+.opzioni-feedback input:checked + span { font-weight: 900; text-decoration: underline; }
+
+.indicatori-feedback { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); margin-block: .9rem; }
+.feedback-grafici {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: .85rem; align-items: start; margin-block: 1rem;
+}
+.grafico-feedback { list-style: none; padding: 0; display: grid; gap: .45rem; }
+.grafico-feedback li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(3rem, 1fr) 4.5rem; gap: .6rem; align-items: center; }
+.grafico-feedback meter { width: 100%; }
+.grafico-feedback meter::-webkit-meter-bar { background: var(--avorio); border: 0; }
+.grafico-feedback meter::-webkit-meter-optimum-value { background: var(--verde); }
+.grafico-feedback meter::-moz-meter-bar { background: var(--verde); }
+.grafico-feedback strong { grid-column: 3; text-align: right; white-space: nowrap; }
+.solo-note-feedback { display: flex; align-items: center; gap: .4rem; margin-block: .65rem; }
+.pagina-admin .lista-feedback li { display: block; overflow-wrap: anywhere; }
+.lista-feedback h4 { margin: 0; color: var(--verde-scuro); }
+.lista-feedback [data-note] { margin-block: .5rem; white-space: pre-wrap; }
+.lista-feedback summary { cursor: pointer; color: var(--verde); font-weight: 650; }
+.dettaglio-feedback { display: grid; grid-template-columns: minmax(0, auto) auto; gap: .25rem .75rem; width: fit-content; }
+.dettaglio-feedback dd { margin: 0; text-align: right; white-space: nowrap; }
