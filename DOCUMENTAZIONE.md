@@ -940,9 +940,12 @@ Il visitatore continua a consultare il sito pubblico e a prenotare. Nell’area 
 | Creazione e modifica di sessioni, programmazioni, esperienze e mostre | Sì | Sì | No |
 | Consultazione delle guide e degli orari | Sì | Sì | Solo orari dei propri appuntamenti |
 | Modifica delle anagrafiche guide e degli orari | Sì | No | No |
-| Listino amministrativo e richieste informazioni | Sì | No | No |
+| Listino amministrativo | Sì | No | No |
+| Consultazione e gestione delle richieste di informazioni | Sì | Sì | No |
 | Gestione account e reset password altrui | Sì | No | No |
 | Cambio della propria password e logout | Sì | Sì | Sì |
+
+Amministratore e operatore usano la stessa scheda per leggere messaggi e recapiti, filtrare e paginare il registro e segnare le richieste come gestite. Il backend applica la matrice a `GET /api/admin/richieste-informazioni` e `PATCH /api/admin/richieste-informazioni/{id}`. La modifica richiede il consueto token CSRF. Il flusso operatore è stato collaudato in Chromium a 1536×864 e 390×844. [Desktop](docs/screenshot/richieste-operatore.png) · [Mobile](docs/screenshot/richieste-operatore-mobile.png)
 
 ### Modello ER e migrazione
 

@@ -69,9 +69,23 @@ def test_operatore_operativo_e_api_senza_importi(app, admin_client, crea_visita,
     operatore = app.test_client()
     headers = accedi(operatore, "operatore")
     html = operatore.get("/admin").get_data(as_text=True)
-    for elemento in ("vista-utenti", "vista-tariffe", "vista-informazioni", "totale_previsto_cent",
+    for elemento in ("vista-utenti", "vista-tariffe", "totale_previsto_cent",
                      "form-guida", "Salva orari", "Importo previsto"):
         assert elemento not in html
+    assert 'data-vista="informazioni"' in html and 'id="vista-informazioni"' in html
+    assert visitatore.post("/api/richieste-informazioni", json={
+        "nome": "Ada", "email": "ada@example.org", "categoria": "gruppi", "messaggio": "Informazioni per il gruppo."
+    }).status_code == 201
+    url = BASE + "/richieste-informazioni"
+    elenco = operatore.get(url, query_string={"categoria": "gruppi", "stato": "nuova", "pagina": 1})
+    assert elenco.status_code == 200 and elenco.json["totale"] == 1
+    richiesta, = elenco.json["elementi"]
+    assert richiesta["email"] == "ada@example.org" and richiesta["messaggio"] == "Informazioni per il gruppo."
+    dettaglio = f"{url}/{richiesta['id']}"
+    assert operatore.patch(dettaglio, json={"gestita": True}).status_code == 403
+    assert operatore.patch(dettaglio, headers=headers, json={"gestita": True}).status_code == 200
+    assert operatore.get(url, query_string={"stato": "nuova"}).json["totale"] == 0
+    assert admin.get(url, query_string={"stato": "gestita"}).json["elementi"][0]["id"] == richiesta["id"]
     assert "Prenotazioni annullate" in html
     assert "Area operativa" in html and "Amministrazione" not in html
     assert 'id="guida-dettaglio"' in html
@@ -89,7 +103,6 @@ def test_operatore_operativo_e_api_senza_importi(app, admin_client, crea_visita,
 
     for metodo, percorso in [("GET", "/utenti"), ("POST", "/utenti"), ("PATCH", "/utenti/1"),
                               ("GET", "/tariffe"), ("PATCH", "/tariffe/intero"),
-                              ("GET", "/richieste-informazioni"), ("PATCH", "/richieste-informazioni/1"),
                               ("POST", "/guide"), ("PATCH", "/guide/1"), ("PUT", "/orari")]:
         assert operatore.open(BASE + percorso, method=metodo, headers=headers, json={}).status_code == 403
     assert operatore.get("/admin/appuntamenti").status_code == 403
@@ -128,9 +141,10 @@ def test_guida_isolata_e_validazione_associazione(app, admin_client, ora_fissa, 
         assert all(k not in esito.get_data(as_text=True) for k in ("email", "codice", "_cent", "Ada"))
     assert guida.get(BASE + "/appuntamenti").json["partecipanti"] == 3
     for percorso in ("/dashboard", "/guide", "/prenotazioni", f"/sessioni/{sessione_b}/prenotazioni",
-                      "/orari", "/visite", "/utenti", "/tariffe", "/sessioni"):
+                      "/orari", "/visite", "/utenti", "/tariffe", "/sessioni", "/richieste-informazioni"):
         assert guida.get(BASE + percorso).status_code == 403
     assert guida.get(BASE + f"/appuntamenti/{sessione_b}").status_code == 404
+    assert guida.patch(BASE + "/richieste-informazioni/1", headers=token, json={"gestita": True}).status_code == 403
     assert guida.patch(BASE + f"/sessioni/{sessione_a}", headers=token, json={"capienza": 17}).status_code == 403
     assert admin.patch(BASE + f"/guide/{guida_a}", headers=headers, json={"attiva": False}).status_code == 409
     servizi_ora = ora_fissa + timedelta(days=3)

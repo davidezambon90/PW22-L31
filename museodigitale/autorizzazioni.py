@@ -12,11 +12,11 @@ OPERATIVE = {
     "programmazioni_admin", "nuova_programmazione", "aggiorna_programmazione",
     "genera_programmazione", "anteprima_programmazione", "guide_admin",
     "mostre_admin", "nuova_mostra", "aggiorna_mostra", "prenotazioni_filtrate",
-    "audioguide_del_giorno", "orari_amministrativi",
+    "audioguide_del_giorno", "orari_amministrativi", "richieste_amministrative", "gestisci_richiesta",
 }
 RISERVATE_AMMINISTRATORE = {
     "listino_amministrativo", "modifica_tariffa", "nuova_guida", "aggiorna_guida",
-    "aggiorna_orari", "richieste_amministrative", "gestisci_richiesta",
+    "aggiorna_orari",
     "utenti", "nuovo_utente", "aggiorna_utente", "feedback_admin",
 }
 PERMESSI = {

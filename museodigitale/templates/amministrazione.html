@@ -27,7 +27,7 @@
       <button type="button" data-vista="mostre" aria-pressed="false">Mostre temporanee</button>
       {% if completo %}<button type="button" data-vista="tariffe" aria-pressed="false">Tariffe</button>{% endif %}
       <button type="button" data-vista="orari" aria-pressed="false">Orari del museo</button>
-      {% if completo %}<button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>{% endif %}
+      <button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>
       {% if completo %}<button type="button" data-vista="utenti" aria-pressed="false">Utenti</button>{% endif %}
     </nav>
 
@@ -358,7 +358,6 @@
       </div>
     </section>
 
-    {% if completo %}
     <section id="vista-informazioni" aria-labelledby="titolo-informazioni-admin" hidden>
       <div class="scheda pannello-admin pannello-filtri">
         <h2 id="titolo-informazioni-admin">Richieste informazioni</h2>
@@ -379,7 +378,6 @@
         {{ controlli("pagine-informazioni", "Richieste", "Nessuna richiesta") }}
       </div>
     </section>
-    {% endif %}
     {% if completo %}
       {% include "_utenti.html" %}
       {% include "_feedback_admin.html" %}
