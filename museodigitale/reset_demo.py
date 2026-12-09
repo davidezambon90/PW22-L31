@@ -20,7 +20,7 @@ from .integrita import controlla_integrita, stampa_integrita
 from .migrazione import salva_backup
 from .modelli import (
     Guida, MostraTemporanea, Prenotazione, Programmazione, RichiestaInformazioni,
-    RigaTariffaria, Sessione, Visita, db,
+    RigaTariffaria, Sessione, Utente, Visita, db,
 )
 
 # Ordine di cancellazione dalle tabelle figlie alle tabelle padre.
@@ -94,7 +94,7 @@ def reset_demo(seed, data_riferimento, tutti_dati_operativi):
         conteggi, firma, firma_salvata = _fotografia()
         db.session.rollback()
         click.echo(f"Database: {percorso}")
-        click.echo("Record operativi da eliminare:")
+        click.echo("Record operativi presenti (le guide associate a un account saranno conservate):")
         for tabella, totale in conteggi.items():
             click.echo(f"  {tabella}: {totale}")
         if any(conteggi.values()) and firma != firma_salvata and not tutti_dati_operativi:
@@ -110,9 +110,17 @@ def reset_demo(seed, data_riferimento, tutti_dati_operativi):
                 raise click.ClickException("I dati operativi sono cambiati durante la conferma. Ripeti il comando.")
             backup = salva_backup(percorso)
             click.echo(f"Backup SQLite: {backup}")
+            # Mantiene le stesse righe Guida per gli account, attivi e disattivati.
+            associate = select(Utente.guida_id).where(Utente.guida_id.is_not(None))
+            guide = list(db.session.scalars(select(Guida).where(Guida.id.in_(associate)).order_by(Guida.id)))
             for modello in OPERATIVE:
-                db.session.execute(delete(modello))
-            genera_definitivo(oggi, Random(seed))
+                istruzione = delete(modello)
+                if modello is Guida:
+                    istruzione = istruzione.where(Guida.id.not_in(associate))
+                db.session.execute(istruzione)
+            if guide:
+                click.echo(f"Profili guida associati conservati: {len(guide)}.")
+            genera_definitivo(oggi, Random(seed), guide_conservate=guide)
             errori, legacy = controlla_integrita()
             stampa_integrita(errori, legacy)
             if errori:

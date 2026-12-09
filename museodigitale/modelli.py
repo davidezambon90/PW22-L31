@@ -176,14 +176,31 @@ class RigaTariffaria(db.Model):
         }
 
 
-class Amministratore(db.Model):
-    """Credenziali amministrative con password rappresentata da un hash."""
+class Utente(db.Model):
+    """Account del gestionale, separato dal profilo organizzativo della guida."""
 
+    # Conserva il nome fisico usato dai database precedenti.
     __tablename__ = "amministratori"
+    __table_args__ = (
+        CheckConstraint("ruolo IN ('amministratore', 'operatore', 'guida')", name="ruolo_utente_valido"),
+        CheckConstraint("(ruolo = 'guida' AND guida_id IS NOT NULL) OR "
+                        "(ruolo <> 'guida' AND guida_id IS NULL)", name="guida_utente_coerente"),
+        Index("ux_utenti_guida", "guida_id", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(db.String(80), unique=True)
     password_hash: Mapped[str] = mapped_column(db.String(255))
+    nome_visualizzato: Mapped[str | None] = mapped_column(db.String(120))
+    ruolo: Mapped[str] = mapped_column(db.String(16), default="amministratore", server_default="amministratore")
+    attivo: Mapped[bool] = mapped_column(default=True, server_default="1")
+    versione_sessione: Mapped[int] = mapped_column(default=0, server_default="0")
+    guida_id: Mapped[int | None] = mapped_column(ForeignKey("guide.id", ondelete="RESTRICT"))
+    guida: Mapped[Guida | None] = relationship()
+
+
+# Nome usato dal modello precedente e dai relativi test di compatibilità.
+Amministratore = Utente
 
 
 class OrarioMuseo(db.Model):

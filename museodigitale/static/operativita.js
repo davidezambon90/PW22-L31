@@ -26,9 +26,13 @@ export function collegaPanoramica(gestisciErrore) {
       if (versione !== progressivo) return;
       for (const chiave of interi) el(chiave).textContent = dati[chiave].toLocaleString("it-IT");
       const totale = el("totale_previsto_cent");
-      totale.textContent = euro(dati.totale_previsto_cent);
-      totale.style.setProperty("--caratteri-importo", totale.textContent.length);
-      totale.parentElement.classList.toggle("importo-lungo", totale.textContent.length > 16);
+      if (totale && "totale_previsto_cent" in dati) {
+        totale.textContent = euro(dati.totale_previsto_cent);
+        totale.style.setProperty("--caratteri-importo", totale.textContent.length);
+        totale.parentElement.classList.toggle("importo-lungo", totale.textContent.length > 16);
+      }
+      const annullate = el("prenotazioni_annullate");
+      if (annullate) annullate.textContent = dati.prenotazioni_annullate.toLocaleString("it-IT");
       el("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
       el("tasso_occupazione").textContent = dati.tasso_occupazione === null ? "—"
         : (dati.tasso_occupazione / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });
@@ -96,10 +100,10 @@ export function collegaOrari(scrivi, gestisciErrore) {
   }
 
   async function carica() {
-    invia.disabled = true;
+    if (invia) invia.disabled = true;
     try {
       mostra(await richiesta(API + "/orari"));
-      invia.disabled = false;
+      if (invia) invia.disabled = false;
     } catch (errore) {
       gestisciErrore(errore, esito);
     }
@@ -112,6 +116,7 @@ export function collegaOrari(scrivi, gestisciErrore) {
 
   form.addEventListener("submit", async (evento) => {
     evento.preventDefault();
+    if (!invia) return;
     invia.disabled = true;
     const giorni = righe.map((riga) => ({
       giorno: Number(riga.dataset.giorno),

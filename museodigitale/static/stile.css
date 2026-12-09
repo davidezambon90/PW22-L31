@@ -374,6 +374,7 @@ html:has(.pagina-admin) { scroll-padding-top: 4.25rem; }
 .pagina-admin .pannello-filtri h2 { margin-bottom: .5rem; }
 .pagina-admin .pannello-filtri form { margin-bottom: 0; gap: .45rem .7rem; }
 .pagina-admin .pannello-filtri :is(input, select, button) { min-height: 2.3rem; padding-block: .35rem; font-size: .86rem; }
+.pagina-admin .identita-account { overflow-wrap: anywhere; }
 .pagina-admin .indicatori { gap: .55rem; margin-bottom: .85rem; }
 .pagina-admin .indicatori .scheda { padding: .68rem .8rem; }
 .pagina-admin .indicatori dd { font-variant-numeric: tabular-nums; }

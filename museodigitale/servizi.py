@@ -473,33 +473,42 @@ def modifica_appuntamento_legacy(visita_id, dati):
         return rappresenta_appuntamento_legacy(visita, occupati)
 
 
-def rappresenta_prenotazione(prenotazione):
-    """Mostra gli importi registrati al momento della conferma."""
+def rappresenta_prenotazione(prenotazione, *, economica=True):
+    """Separa i dati operativi dagli importi riservati all’amministratore."""
     accessi = [dettaglio_accesso(db.session.get(Sessione, prenotazione.sessione_id))]
     if prenotazione.sessione_mostra_id:
         accessi.append(dettaglio_accesso(db.session.get(Sessione, prenotazione.sessione_mostra_id)))
-    return {
+    dati = {
         "id": prenotazione.id, "nome": prenotazione.nome, "email": prenotazione.email,
         "posti": prenotazione.posti, "formula": prenotazione.formula, "audioguide": prenotazione.audioguide,
         "etichetta_formula": FORMULE.get(prenotazione.formula, ("Storica",))[0],
-        "totale_cent": prenotazione.totale_cent, "accessi": accessi,
-        "prezzo_persona_cent": prenotazione.prezzo_persona_cent,
-        "prezzo_audioguida_cent": prenotazione.prezzo_audioguida_cent,
-        "tariffe_legacy": not prenotazione.righe_tariffarie,
-        "dettaglio_tariffe": [riga.rappresenta() for riga in prenotazione.righe_tariffarie],
+        "accessi": accessi, "tariffe_legacy": not prenotazione.righe_tariffarie,
         "stato": "annullata" if prenotazione.annullata_il else "attiva",
         "creata_il": data_iso(prenotazione.creata_il),
     }
+    if economica:
+        dati.update(
+            totale_cent=prenotazione.totale_cent, prezzo_persona_cent=prenotazione.prezzo_persona_cent,
+            prezzo_audioguida_cent=prenotazione.prezzo_audioguida_cent,
+            dettaglio_tariffe=[riga.rappresenta() for riga in prenotazione.righe_tariffarie],
+        )
+    else:
+        categorie = {**CATEGORIE, "solo_mostra": "Solo mostra"}
+        dati["biglietti"] = [
+            {"codice": riga.codice, "etichetta": categorie[riga.codice], "quantita": riga.quantita}
+            for riga in prenotazione.righe_tariffarie if riga.codice in categorie
+        ]
+    return dati
 
 
-def elenco_prenotazioni(sessione_id):
+def elenco_prenotazioni(sessione_id, *, economica=True):
     """Restituisce anche le prenotazioni che abbinano una mostra."""
     if db.session.get(Sessione, sessione_id) is None:
         raise ErroreApplicativo(404, "visita_inesistente", "Visita non trovata.")
     query = select(Prenotazione).options(selectinload(Prenotazione.righe_tariffarie))
     query = query.where(prenotazioni_della_sessione(sessione_id))
     query = query.order_by(Prenotazione.creata_il.desc(), Prenotazione.id.desc())
-    return [rappresenta_prenotazione(prenotazione) for prenotazione in db.session.scalars(query)]
+    return [rappresenta_prenotazione(p, economica=economica) for p in db.session.scalars(query)]
 
 
 def _sessioni_panorama(periodo, da, a, modalita, categoria):
@@ -534,7 +543,7 @@ def _filtra_tipo(query, modalita, categoria):
     return query
 
 
-def indicatori_dashboard(periodo="futuro", da=None, a=None, modalita="", categoria=""):
+def indicatori_dashboard(periodo="futuro", da=None, a=None, modalita="", categoria="", *, economica=True):
     """Conta ordini e importi una volta e attribuisce i posti a ogni accesso selezionato."""
     selezione = _sessioni_panorama(periodo, da, a, modalita, categoria).subquery()
     # La lettura SQLite mantiene la stessa fotografia per indicatori e conteggi per fascia.
@@ -544,10 +553,11 @@ def indicatori_dashboard(periodo="futuro", da=None, a=None, modalita="", categor
     secondaria = Prenotazione.sessione_mostra_id.in_(id_sessioni)
     query = select(
         func.count(), func.coalesce(func.sum(Prenotazione.posti), 0),
-        func.coalesce(func.sum(Prenotazione.totale_cent), 0),
         func.coalesce(func.sum(case((primaria, Prenotazione.audioguide), else_=0)), 0),
     ).where(or_(primaria, secondaria), Prenotazione.annullata_il.is_(None))
-    prenotazioni, partecipanti, totale, audioguide = db.session.execute(query).one()
+    if economica:
+        query = query.add_columns(func.coalesce(func.sum(Prenotazione.totale_cent), 0))
+    prenotazioni, partecipanti, audioguide, *totale = db.session.execute(query).one()
     attive = select(func.count()).where(
         prenotazioni_della_sessione(Sessione.id), Prenotazione.annullata_il.is_(None),
     ).correlate(Sessione).scalar_subquery()
@@ -560,13 +570,21 @@ def indicatori_dashboard(periodo="futuro", da=None, a=None, modalita="", categor
     for istante, _, _, conteggio in righe:
         ora = istante.replace(tzinfo=UTC).astimezone(FUSO_MUSEO).strftime("%H:%M")
         fasce[ora] = fasce.get(ora, 0) + conteggio
-    return {
+    dati = {
         "visite_future": len(righe), "prenotazioni_attive": prenotazioni,
         "posti_prenotati": partecipanti, "posti_totali": capienza, "posti_disponibili": capienza - accessi,
         "tasso_occupazione": round(accessi / capienza * 100, 1) if capienza else None,
-        "totale_previsto_cent": totale, "audioguide": audioguide,
+        "audioguide": audioguide,
         "per_fascia": [{"ora": ora, "prenotazioni": fasce[ora]} for ora in sorted(fasce) if fasce[ora]],
     }
+
+    if economica:
+        dati["totale_previsto_cent"] = totale[0]
+    else:
+        dati["prenotazioni_annullate"] = db.session.scalar(select(func.count()).where(
+            or_(primaria, secondaria), Prenotazione.annullata_il.is_not(None),
+        ))
+    return dati
 
 
 def aggiorna_sessione(sessione, valori):

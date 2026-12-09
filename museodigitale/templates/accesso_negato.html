@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titolo %}Accesso negato · Museo Atlante{% endblock %}
+{% block contenuto %}
+<div class="contenitore admin">
+  <h1>Accesso negato</h1>
+  <p>Il tuo ruolo non consente di aprire questa pagina.</p>
+  <a href="{{ destinazione }}">Torna alla tua area</a>
+</div>
+{% endblock %}

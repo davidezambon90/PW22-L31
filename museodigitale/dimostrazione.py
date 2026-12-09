@@ -125,8 +125,22 @@ def _demo_mensile(inizio, fascia, durata):
     raise servizi.ErroreApplicativo(400, "demo_orari", "Gli orari configurati non permettono la ricorrenza mensile demo.")
 
 
-def _crea_collezione_e_guide():
-    guide = [Guida(nome=nome) for nome in ("Ada Riva", "Elio Marino", "Lea Vento", "Neri Costa", "Iris Velieri")]
+def _crea_collezione_e_guide(guide_conservate=()):
+    guide = [guida for guida in guide_conservate if guida.attiva]
+    nomi_in_uso = {guida.nome for guida in guide_conservate}
+    for nome in ("Ada Riva", "Elio Marino", "Lea Vento", "Neri Costa", "Iris Velieri",
+                 "Marta Rada", "Rita Selva", "Leo Piana", "Gaia Fonti", "Milo Riva"):
+        if len(guide) >= 5:
+            break
+        if nome not in nomi_in_uso:
+            guide.append(Guida(nome=nome))
+    # I nomi servono solo a evitare omonimie, mai ad assegnare un account.
+    indice = 1
+    while len(guide) < 5:
+        nome = f"Guida dimostrativa {indice}"
+        if nome not in nomi_in_uso:
+            guide.append(Guida(nome=nome))
+        indice += 1
     collezione = Visita(
         titolo="Collezione permanente", descrizione="Esplora in autonomia carte nautiche, modelli navali e strumenti di bordo.",
         categoria="Collezione permanente", modalita="autonoma", capienza_predefinita=40,
@@ -532,10 +546,10 @@ def _mostre_definitive(oggi, adesso):
     return mostre
 
 
-def genera_definitivo(oggi, casuale):
+def genera_definitivo(oggi, casuale, *, guide_conservate=()):
     """Rigenera il calendario e le prenotazioni usando i componenti del seed esistente."""
     adesso = _orario(oggi, "00:00")
-    collezione, guide = _crea_collezione_e_guide()
+    collezione, guide = _crea_collezione_e_guide(guide_conservate)
     visite = [_tipo_guidato(i, contenuto) for i, contenuto in enumerate(ESPERIENZE)]
     mostre = _mostre_definitive(oggi, adesso)
     settimana = orari.settimana()

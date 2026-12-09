@@ -2,10 +2,11 @@ import { collegaInformazioni, collegaOrari, collegaPanoramica } from "./operativ
 import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.js";
 import { collegaTariffe } from "./listino-admin.js";
 import { collegaGestione } from "./gestione.js";
+import { collegaUtenti } from "./utenti.js";
 
 const API = "/api/admin";
 const elemento = (id) => document.getElementById(id);
-const viste = ["panoramica", "sessioni", "prenotazioni", "programmazioni", "esperienze", "guide", "mostre", "tariffe", "orari", "informazioni"];
+const viste = [...document.querySelectorAll("[data-vista]")].map((pulsante) => pulsante.dataset.vista);
 const formSessione = elemento("form-sessione");
 const formEsperienza = elemento("form-esperienza");
 const formRegola = elemento("form-regola");
@@ -21,6 +22,7 @@ const orarioRoma = new Intl.DateTimeFormat("it-IT", {
 });
 
 let csrf;
+let utenteId;
 let revisioneAnteprima = 0;
 let anteprimaValida = false;
 let sessioneConsultata = null;
@@ -56,7 +58,7 @@ function attivaVista(tipo) {
   const caricatori = {
     panoramica: caricaDashboard, prenotazioni: gestione.caricaPrenotazioni,
     guide: gestione.caricaGuide, mostre: gestione.caricaMostre,
-    orari: caricaOrari, informazioni: caricaInformazioni, tariffe: caricaTariffe,
+    orari: caricaOrari, informazioni: caricaInformazioni, tariffe: caricaTariffe, utenti: caricaUtenti,
   };
   if (caricatori[tipo]) caricatori[tipo]();
   else caricaLista(tipo);
@@ -316,7 +318,8 @@ async function caricaPrenotazioni(sessione) {
       const celle = [
         ["Nome", prenotazione.nome], ["Email", prenotazione.email], ["Posti", prenotazione.posti],
         ["Formula", prenotazione.etichetta_formula], ["Audioguide", prenotazione.audioguide],
-        ["Importo previsto", euro(prenotazione.totale_cent)],
+        ...(elemento("colonna-importo") && "totale_cent" in prenotazione
+          ? [["Importo previsto", euro(prenotazione.totale_cent)]] : []),
         ["Stato", prenotazione.stato === "attiva" ? "Attiva" : "Annullata"],
       ];
       for (const [etichetta, valore] of celle) {
@@ -461,7 +464,12 @@ async function inizializza() {
       window.location.assign("/admin/login");
       return;
     }
+    if (sessione.utente.ruolo === "guida") {
+      window.location.assign("/admin/appuntamenti");
+      return;
+    }
     csrf = sessione.csrf;
+    utenteId = sessione.utente.id;
     elemento("esci").disabled = false;
     await Promise.all([caricaOpzioniVisite(), caricaGuide(), caricaDashboard()]);
   } catch (errore) {
@@ -470,9 +478,10 @@ async function inizializza() {
 }
 
 const caricaDashboard = collegaPanoramica(gestisciErrore);
-const caricaTariffe = collegaTariffe(scrivi, gestisciErrore);
+const caricaTariffe = elemento("vista-tariffe") && collegaTariffe(scrivi, gestisciErrore);
+const caricaUtenti = elemento("vista-utenti") && collegaUtenti(scrivi, gestisciErrore, () => utenteId);
 const caricaOrari = collegaOrari(scrivi, gestisciErrore);
-const caricaInformazioni = collegaInformazioni(scrivi, gestisciErrore);
+const caricaInformazioni = elemento("vista-informazioni") && collegaInformazioni(scrivi, gestisciErrore);
 const gestione = collegaGestione({
   scrivi, gestisciErrore, aggiornaGuide: caricaGuide, aggiornaVisite: caricaOpzioniVisite,
 });

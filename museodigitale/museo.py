@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from . import orari, servizi
-from .modelli import Guida, MostraTemporanea, Sessione, Visita, db
+from .modelli import Guida, MostraTemporanea, Sessione, Utente, Visita, db
 from .servizi import ErroreApplicativo, data_locale, intero_positivo, leggi_data, testo_obbligatorio
 
 DURATA_MASSIMA = 480
@@ -40,6 +40,11 @@ def salva_guida(dati, guida_id=None):
             ).limit(1))
             if futura:
                 raise ErroreApplicativo(409, "guida_assegnata", "Riassegna le sessioni future prima di disattivare la guida.")
+        if guida.attiva and not attiva and guida_id is not None:
+            account = db.session.scalar(select(Utente).where(Utente.guida_id == guida_id))
+            if account is not None:
+                account.attivo = False
+                account.versione_sessione += 1
         guida.attiva = attiva
         db.session.add(guida)
         db.session.flush()

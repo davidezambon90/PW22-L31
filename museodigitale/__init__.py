@@ -63,12 +63,14 @@ def create_app(config=None):
     from .integrita import verifica_dati
     from .reset_demo import reset_demo
     from .rotte import api, pagine
+    from .utenti import crea_utenti_demo
 
     app.register_blueprint(pagine)
     app.register_blueprint(api)
     app.cli.add_command(inizializza_db)
     app.cli.add_command(migra_db)
     app.cli.add_command(crea_admin)
+    app.cli.add_command(crea_utenti_demo)
     app.cli.add_command(carica_demo)
     app.cli.add_command(reset_demo)
     app.cli.add_command(verifica_dati)

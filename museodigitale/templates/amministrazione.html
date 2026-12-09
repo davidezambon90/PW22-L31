@@ -5,10 +5,7 @@
   <script type="module" src="{{ url_for('static', filename='amministrazione.js') }}"></script>
 {% endblock %}
 {% block navigazione %}
-  <div class="azioni">
-    <a class="ritorno" href="{{ url_for('pagine.catalogo') }}">Sito pubblico <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
-    <button type="button" class="bordo" id="esci" disabled>Esci</button>
-  </div>
+  {% include "_navigazione_account.html" %}
 {% endblock %}
 {% block footer %}{% endblock %}
 {% block contenuto %}
@@ -26,9 +23,10 @@
       <button type="button" data-vista="esperienze" aria-pressed="false">Esperienze</button>
       <button type="button" data-vista="guide" aria-pressed="false">Guide</button>
       <button type="button" data-vista="mostre" aria-pressed="false">Mostre temporanee</button>
-      <button type="button" data-vista="tariffe" aria-pressed="false">Tariffe</button>
+      {% if completo %}<button type="button" data-vista="tariffe" aria-pressed="false">Tariffe</button>{% endif %}
       <button type="button" data-vista="orari" aria-pressed="false">Orari del museo</button>
-      <button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>
+      {% if completo %}<button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>{% endif %}
+      {% if completo %}<button type="button" data-vista="utenti" aria-pressed="false">Utenti</button>{% endif %}
     </nav>
 
     <div class="contenuto-admin" id="contenuto-admin">
@@ -56,7 +54,8 @@
         <div class="scheda"><dt>Posti disponibili</dt><dd id="posti_disponibili">—</dd></div>
         <div class="scheda"><dt>Posti totali</dt><dd id="posti_totali">—</dd></div>
         <div class="scheda"><dt>Occupazione</dt><dd id="tasso_occupazione">—</dd></div>
-        <div class="scheda"><dt>Importo previsto</dt><dd id="totale_previsto_cent">—</dd></div>
+        {% if completo %}<div class="scheda"><dt>Importo previsto</dt><dd id="totale_previsto_cent">—</dd></div>
+        {% else %}<div class="scheda"><dt>Prenotazioni annullate</dt><dd id="prenotazioni_annullate">—</dd></div>{% endif %}
         <div class="scheda"><dt>Audioguide richieste</dt><dd id="audioguide_totali">—</dd></div>
       </dl>
       <div class="scheda pannello-admin">
@@ -117,7 +116,7 @@
         <p id="stato-prenotazioni" class="esito" role="status" hidden></p>
         <div id="tabella-prenotazioni" hidden>
           <table>
-            <thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Posti</th><th scope="col">Formula</th><th scope="col">Audioguide</th><th scope="col">Importo previsto</th><th scope="col">Stato</th></tr></thead>
+            <thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Posti</th><th scope="col">Formula</th><th scope="col">Audioguide</th>{% if completo %}<th scope="col" id="colonna-importo">Importo previsto</th>{% endif %}<th scope="col">Stato</th></tr></thead>
             <tbody id="prenotazioni"></tbody>
           </table>
         </div>
@@ -240,13 +239,14 @@
     </section>
 
     <section id="vista-guide" aria-labelledby="titolo-guide" hidden>
-      <div class="gestione">
+      <div{% if completo %} class="gestione"{% endif %}>
         <div class="scheda">
           <h2 id="titolo-guide">Guide</h2>
-          <p class="nota descrizione-gestione">Aggiorna i nominativi e la disponibilità delle guide.</p>
+          <p class="nota descrizione-gestione">{{ "Aggiorna i nominativi e la disponibilità delle guide." if completo else "Consulta i nominativi e la disponibilità delle guide." }}</p>
           <p id="stato-guide" class="esito" role="status"></p>
           <ul id="lista-guide" class="lista-gestione"></ul>
         </div>
+        {% if completo %}
         <div class="scheda">
           <h2 id="titolo-editor-guida">Nuova guida</h2>
           <form id="form-guida" method="post">
@@ -256,6 +256,7 @@
           </form>
           <p id="esito-guida" class="esito" role="status"></p>
         </div>
+        {% endif %}
       </div>
     </section>
     <section id="vista-mostre" aria-labelledby="titolo-mostre-admin" hidden>
@@ -283,6 +284,7 @@
       </div>
     </section>
 
+    {% if completo %}
     <section id="vista-tariffe" aria-labelledby="titolo-tariffe" hidden>
       <div class="gestione">
         <div class="scheda">
@@ -315,6 +317,7 @@
         </div>
       </div>
     </section>
+    {% endif %}
 
     <section id="vista-orari" aria-labelledby="titolo-orari-admin" hidden>
       <div class="scheda pannello-admin">
@@ -322,7 +325,7 @@
         <form id="form-orari" method="post">
           <div id="settimana-orari">
             {% for giorno in ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'] %}
-            <fieldset class="riga-orario" data-giorno="{{ loop.index }}">
+            <fieldset class="riga-orario" data-giorno="{{ loop.index }}"{% if not completo %} disabled{% endif %}>
               <legend>{{ giorno }}</legend>
               <label class="colonna-aperto"><input name="aperto" type="checkbox" aria-label="{{ giorno }} aperto"> Aperto</label>
               <div class="campo"><label for="apre-{{ loop.index }}">Apertura</label><input name="apertura" type="time" id="apre-{{ loop.index }}"></div>
@@ -331,7 +334,7 @@
             </fieldset>
             {% endfor %}
           </div>
-          <button type="submit" disabled>Salva orari</button>
+          {% if completo %}<button type="submit" disabled>Salva orari</button>{% endif %}
         </form>
         <p id="esito-orari" class="esito" role="status"></p>
       </div>
@@ -342,6 +345,7 @@
       </div>
     </section>
 
+    {% if completo %}
     <section id="vista-informazioni" aria-labelledby="titolo-informazioni-admin" hidden>
       <div class="scheda pannello-admin pannello-filtri">
         <h2 id="titolo-informazioni-admin">Richieste informazioni</h2>
@@ -362,6 +366,8 @@
         <div class="paginazione" id="pagine-informazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
       </div>
     </section>
+    {% endif %}
+    {% if completo %}{% include "_utenti.html" %}{% endif %}
     <noscript>Attiva JavaScript per usare l’amministrazione.</noscript>
     </div>
   </div>

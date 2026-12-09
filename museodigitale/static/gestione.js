@@ -13,8 +13,8 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
     const form = el("form-" + nome);
     const esito = el("esito-" + nome);
     const intestazioneEditor = el("titolo-editor-" + nome);
-    const titoloNuovo = intestazioneEditor.textContent;
-    const invia = form.querySelector('button[type="submit"]');
+    const titoloNuovo = intestazioneEditor?.textContent;
+    const invia = form?.querySelector('button[type="submit"]');
     const ripristina = el("ripristina-" + nome);
     let id = null;
 
@@ -52,8 +52,11 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
           modifica.type = "button";
           modifica.className = "bordo";
           modifica.textContent = "Modifica";
-          modifica.addEventListener("click", () => imposta(record));
-          voce.append(testo, modifica);
+          voce.append(testo);
+          if (form) {
+            modifica.addEventListener("click", () => imposta(record));
+            voce.append(modifica);
+          }
           lista.append(voce);
         }
         mostraEsito(stato, dati.length ? "" : "Nessun elemento registrato.");
@@ -62,7 +65,7 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
       }
     }
 
-    form.addEventListener("submit", async (evento) => {
+    form?.addEventListener("submit", async (evento) => {
       evento.preventDefault();
       if (invia.disabled) return;
       invia.disabled = true;
@@ -80,7 +83,7 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
         invia.disabled = false;
       }
     });
-    ripristina.addEventListener("click", () => imposta());
+    ripristina?.addEventListener("click", () => imposta());
     return carica;
   });
 
@@ -147,7 +150,7 @@ function vocePrenotazione(record) {
   for (const riga of [
     record.email + " · " + record.posti + " partecipanti · " + record.audioguide + " audioguide",
     ...record.accessi.map((accesso) => accesso.titolo + " · " + formatoData.format(new Date(accesso.inizio_utc)) + " · #" + accesso.id),
-    "Importo previsto " + euro(record.totale_cent) + " · " + record.stato,
+    "totale_cent" in record ? "Importo previsto " + euro(record.totale_cent) + " · " + record.stato : record.stato,
   ]) {
     const dettaglio = document.createElement("p");
     dettaglio.textContent = riga;
@@ -156,16 +159,17 @@ function vocePrenotazione(record) {
   if (record.tariffe_legacy) {
     const nota = document.createElement("p");
     nota.textContent = "Prenotazione precedente alla biglietteria differenziata.";
-    if (record.prezzo_persona_cent !== null) nota.textContent += " Prezzo unitario registrato " + euro(record.prezzo_persona_cent) + ".";
+    if ("prezzo_persona_cent" in record && record.prezzo_persona_cent !== null) nota.textContent += " Prezzo unitario registrato " + euro(record.prezzo_persona_cent) + ".";
     testo.append(nota);
   } else {
     const dettaglio = document.createElement("details");
     const titoloTariffe = document.createElement("summary");
-    titoloTariffe.textContent = "Dettaglio tariffe";
+    titoloTariffe.textContent = record.biglietti ? "Dettaglio biglietti" : "Dettaglio tariffe";
     dettaglio.append(titoloTariffe);
-    for (const riga of record.dettaglio_tariffe) {
+    for (const riga of record.biglietti ?? record.dettaglio_tariffe) {
       const voce = document.createElement("p");
-      voce.textContent = riga.etichetta + " · " + riga.quantita + " × " + euro(riga.prezzo_unitario_cent);
+      voce.textContent = riga.etichetta + " · " + riga.quantita;
+      if ("prezzo_unitario_cent" in riga) voce.textContent += " × " + euro(riga.prezzo_unitario_cent);
       dettaglio.append(voce);
     }
     testo.append(dettaglio);

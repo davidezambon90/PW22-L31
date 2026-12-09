@@ -1,9 +1,10 @@
 """Pagine HTML e API JSON di MuseoDigitale."""
 
-from flask import Blueprint, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import HTTPException
 
-from . import autenticazione, informazioni, museo, orari, pianificazione, servizi, tariffe
+from . import autenticazione, autorizzazioni, informazioni, museo, orari, pianificazione, servizi, tariffe
+from . import utenti as gestione_utenti
 
 pagine = Blueprint("pagine", __name__)
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -72,35 +73,69 @@ def annulla_prenotazione():
     return jsonify(annullata=True)
 
 
+def _destinazione(utente):
+    return url_for("pagine.agenda" if utente.ruolo == "guida" else "pagine.amministrazione")
+
+
 @pagine.get("/admin/login")
 def pagina_login():
-    if autenticazione.amministratore_attivo():
-        return redirect(url_for("pagine.amministrazione"))
+    utente = autenticazione.utente_corrente()
+    if utente:
+        return redirect(_destinazione(utente))
     return render_template("login.html")
 
 
 @pagine.get("/admin")
 def amministrazione():
-    if not autenticazione.amministratore_attivo():
+    utente = autenticazione.utente_corrente()
+    if not utente:
         return redirect(url_for("pagine.pagina_login"))
-    return render_template("amministrazione.html")
+    if utente.ruolo == "guida":
+        return redirect(_destinazione(utente))
+    return render_template("amministrazione.html", utente=gestione_utenti.rappresenta(utente), ruoli=autorizzazioni.RUOLI,
+                           completo=utente.ruolo == "amministratore")
+
+
+@pagine.get("/admin/appuntamenti")
+def agenda():
+    utente = autenticazione.utente_corrente()
+    if not utente:
+        return redirect(url_for("pagine.pagina_login"))
+    if utente.ruolo != "guida":
+        return render_template("accesso_negato.html", destinazione=_destinazione(utente)), 403
+    return render_template("agenda.html", utente=gestione_utenti.rappresenta(utente), ruoli=autorizzazioni.RUOLI,
+                           destinazione=_destinazione(utente))
+
+
+@pagine.get("/admin/profilo")
+def profilo():
+    utente = autenticazione.utente_corrente()
+    if not utente:
+        return redirect(url_for("pagine.pagina_login"))
+    return render_template("profilo.html", utente=gestione_utenti.rappresenta(utente), ruoli=autorizzazioni.RUOLI,
+                           destinazione=_destinazione(utente))
 
 
 @pagine.after_request
 def cache_pagine(risposta):
-    if request.path in {"/admin", "/admin/login"}:
+    if request.path == "/admin" or request.path.startswith("/admin/"):
         risposta.headers["Cache-Control"] = "no-store"
     return risposta
 
 
 @admin.before_request
 def verifica_accesso_admin():
-    """Protegge le API amministrative e richiede il token per i metodi di scrittura."""
-    pubblici = {"api.admin.sessione", "api.admin.login"}
-    if request.endpoint not in pubblici and not autenticazione.amministratore_attivo():
-        raise servizi.ErroreApplicativo(401, "accesso_richiesto", "Accedi come amministratore.")
+    """Separa il controllo dei permessi dalla verifica del token di scrittura."""
+    operazione = request.endpoint.rsplit(".", 1)[-1]
+    if operazione not in {"sessione", "login"}:
+        g.utente = autenticazione.utente_corrente()
+        autorizzazioni.verifica(g.utente, operazione)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         autenticazione.verifica_csrf()
+
+
+def _accesso_economico():
+    return g.utente.ruolo == "amministratore"
 
 
 @admin.after_request
@@ -111,12 +146,15 @@ def cache_admin(risposta):
 
 @admin.get("/sessione")
 def sessione():
-    return jsonify(autenticato=autenticazione.amministratore_attivo(), csrf=autenticazione.token_csrf())
+    utente = autenticazione.utente_corrente()
+    return jsonify(autenticato=utente is not None, csrf=autenticazione.token_csrf(),
+                   utente=gestione_utenti.rappresenta(utente) if utente else None)
 
 
 @admin.post("/login")
 def login():
-    return jsonify(autenticato=True, csrf=autenticazione.accedi(corpo_json()))
+    utente = autenticazione.accedi(corpo_json())
+    return jsonify(autenticato=True, csrf=autenticazione.token_csrf(), destinazione=_destinazione(utente))
 
 
 @admin.post("/logout")
@@ -144,14 +182,14 @@ def aggiorna_visita(visita_id):
 @admin.get("/visite/<int:visita_id>/prenotazioni")
 def prenotazioni_admin(visita_id):
     servizi.intero_positivo(visita_id, "visita_id")
-    return jsonify(servizi.elenco_prenotazioni(visita_id))
+    return jsonify(servizi.elenco_prenotazioni(visita_id, economica=_accesso_economico()))
 
 
 @admin.get("/dashboard")
 def dashboard():
     return jsonify(servizi.indicatori_dashboard(
         request.args.get("periodo", "futuro"), request.args.get("da"), request.args.get("a"),
-        request.args.get("modalita", ""), request.args.get("categoria", ""),
+        request.args.get("modalita", ""), request.args.get("categoria", ""), economica=_accesso_economico(),
     ))
 
 
@@ -235,7 +273,7 @@ def aggiorna_sessione(sessione_id):
 @admin.get("/sessioni/<int:sessione_id>/prenotazioni")
 def prenotazioni_sessione(sessione_id):
     servizi.intero_positivo(sessione_id, "sessione_id")
-    return jsonify(servizi.elenco_prenotazioni(sessione_id))
+    return jsonify(servizi.elenco_prenotazioni(sessione_id, economica=_accesso_economico()))
 
 
 @admin.get("/programmazioni")
@@ -343,7 +381,7 @@ def prenotazioni_filtrate():
     return jsonify(pianificazione.prenotazioni_filtrate(
         pagina=_pagina_richiesta(), da=request.args.get("da"), a=request.args.get("a"),
         formula=request.args.get("formula"), sessione_id=_id_filtro("sessione_id"),
-        stato=request.args.get("stato"), ricerca=request.args.get("q", ""),
+        stato=request.args.get("stato"), ricerca=request.args.get("q", ""), economica=_accesso_economico(),
     ))
 
 
@@ -385,3 +423,27 @@ def gestisci_richiesta(richiesta_id):
 @admin.post("/programmazioni/anteprima")
 def anteprima_programmazione():
     return jsonify(pianificazione.anteprima_programmazione(corpo_json()))
+
+@admin.get("/utenti")
+def utenti():
+    return jsonify(gestione_utenti.elenco())
+
+
+@admin.post("/utenti")
+def nuovo_utente():
+    return jsonify(gestione_utenti.salva(corpo_json())), 201
+
+
+@admin.patch("/utenti/<int:utente_id>")
+def aggiorna_utente(utente_id):
+    return jsonify(gestione_utenti.salva(corpo_json(), utente_id))
+
+
+@admin.post("/profilo/password")
+def cambia_password():
+    return jsonify(csrf=gestione_utenti.cambia_password(corpo_json()))
+
+
+@admin.get("/appuntamenti")
+def appuntamenti_guida():
+    return jsonify(pianificazione.appuntamenti_personali(g.utente.guida_id, request.args.get("periodo", "7")))

@@ -157,7 +157,7 @@ def test_migrazione_servizi_preserva_le_tabelle_e_i_codici(tmp_path):
             VALUES (2,6,'Ada','ada@example.org',1,?,'2026-12-01 10:00','museo_autonomo',1,1200,200,1400)
         """, (hashlib.sha256(CODICE.encode()).hexdigest(),))
         tabelle = ["amministratori", "visite", "sessioni", "prenotazioni", "programmazioni"]
-        contenuti = [connessione.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle]
+        contenuti = [connessione.execute(f"SELECT {'id, username, password_hash' if tabella == 'amministratori' else '*'} FROM {tabella}").fetchall() for tabella in tabelle]
     app = create_app({"DATABASE_PATH": percorso, "SECRET_KEY": "chiave-riservata-ai-test"})
     runner = app.test_cli_runner()
     assert "migrate-db" in runner.invoke(args=["init-db"]).output
@@ -167,7 +167,7 @@ def test_migrazione_servizi_preserva_le_tabelle_e_i_codici(tmp_path):
     backup, = tmp_path.glob("servizi.backup-*.sqlite3")
     for database in [percorso, backup]:
         with closing(sqlite3.connect(database)) as connessione:
-            assert [connessione.execute(f"SELECT * FROM {tabella}").fetchall() for tabella in tabelle] == contenuti
+            assert [connessione.execute(f"SELECT {'id, username, password_hash' if tabella == 'amministratori' else '*'} FROM {tabella}").fetchall() for tabella in tabelle] == contenuti
     client = app.test_client()
     assert client.get("/api/orari").json[0]["aperto"] is False
     assert client.post("/api/prenotazioni/annullamento", json={"codice": CODICE, "email": "ada@example.org"}).status_code == 200

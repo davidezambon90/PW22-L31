@@ -17,7 +17,7 @@ from .tariffe import inizializza_listino
 
 
 def schema_precedente(connessione):
-    """Distingue appuntamenti originali e schema a sessioni prima di Museo Atlante."""
+    """Individua la prima tappa di migrazione necessaria."""
     ispettore = inspect(connessione)
     if not ispettore.has_table("visite"):
         return None
@@ -32,8 +32,32 @@ def schema_precedente(connessione):
         return "tariffe"
     if not ispettore.has_table("voci_listino"):
         return "listino"
+    if _account_precedenti(connessione):
+        return "utenti"
     return None
 
+
+def _account_precedenti(connessione):
+    ispettore = inspect(connessione)
+    return (ispettore.has_table("amministratori") and
+            "ruolo" not in {campo["name"] for campo in ispettore.get_columns("amministratori")})
+
+
+def _estendi_account(connessione):
+    """Aggiunge le colonne RBAC senza rinumerare gli account né riscrivere gli hash."""
+    if not _account_precedenti(connessione):
+        return
+    for istruzione in (
+        "ALTER TABLE amministratori ADD COLUMN nome_visualizzato VARCHAR(120)",
+        "ALTER TABLE amministratori ADD COLUMN ruolo VARCHAR(16) NOT NULL DEFAULT 'amministratore' "
+        "CHECK(ruolo IN ('amministratore', 'operatore', 'guida'))",
+        "ALTER TABLE amministratori ADD COLUMN attivo BOOLEAN NOT NULL DEFAULT 1",
+        "ALTER TABLE amministratori ADD COLUMN versione_sessione INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE amministratori ADD COLUMN guida_id INTEGER REFERENCES guide(id) ON DELETE RESTRICT "
+        "CHECK((ruolo = 'guida' AND guida_id IS NOT NULL) OR (ruolo <> 'guida' AND guida_id IS NULL))",
+        "CREATE UNIQUE INDEX ux_utenti_guida ON amministratori(guida_id)",
+    ):
+        connessione.exec_driver_sql(istruzione)
 
 def salva_backup(percorso):
     """Copia SQLite in modo coerente, includendo eventuali dati nel WAL."""
@@ -132,7 +156,8 @@ def migra_db():
                 _converti_schema(connessione)
             elif versione == "sessioni":
                 _estendi_schema(connessione)
-            if versione not in {"tariffe", "listino"}:
+            _estendi_account(connessione)
+            if versione not in {"tariffe", "listino", "utenti"}:
                 OrarioMuseo.__table__.create(connessione, checkfirst=True)
                 RichiestaInformazioni.__table__.create(connessione, checkfirst=True)
                 inizializza_orari(connessione)

@@ -1,0 +1,24 @@
+<section id="vista-utenti" aria-labelledby="titolo-utenti" hidden>
+  <div class="gestione">
+    <div class="scheda">
+      <h2 id="titolo-utenti">Utenti</h2>
+      <p id="stato-utenti" class="esito" role="status"></p>
+      <ul id="lista-utenti" class="lista-gestione"></ul>
+    </div>
+    <div class="scheda">
+      <h2 id="titolo-editor-utente">Nuovo utente</h2>
+      <form id="form-utente" method="post">
+        <div class="campo"><label for="utente-username">Username</label><input id="utente-username" name="username" maxlength="80" required></div>
+        <div class="campo"><label for="utente-ruolo">Ruolo</label><select id="utente-ruolo" name="ruolo">
+          {% for codice, nome in ruoli.items() %}<option value="{{ codice }}"{% if codice == "operatore" %} selected{% endif %}>{{ nome }}</option>{% endfor %}
+        </select></div>
+        <div class="campo"><label for="utente-nome">Nome visualizzato</label><input id="utente-nome" name="nome_visualizzato" maxlength="120" required></div>
+        <div class="campo" hidden><label for="utente-guida">Guida associata</label><select id="utente-guida" name="guida_id" disabled></select></div>
+        <div class="campo"><label for="utente-attivo">Stato account</label><select id="utente-attivo" name="attivo"><option value="true">Attivo</option><option value="false">Disattivato</option></select></div>
+        <div class="campo"><label for="utente-password">Nuova password</label><input id="utente-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+        <div class="azioni"><button type="submit">Crea utente</button><button type="button" id="ripristina-utente" class="bordo" hidden>Annulla modifica</button></div>
+      </form>
+      <p id="esito-utente" class="esito" role="status" hidden></p>
+    </div>
+  </div>
+</section>

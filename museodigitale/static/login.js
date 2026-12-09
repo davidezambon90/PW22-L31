@@ -21,8 +21,8 @@ async function preparaAccesso() {
     mostraEsito(stato, "");
     const dati = Object.fromEntries(new FormData(form));
     try {
-      await richiesta("/api/admin/login", { metodo: "POST", dati, csrf: sessione.csrf });
-      window.location.assign("/admin");
+      const accesso = await richiesta("/api/admin/login", { metodo: "POST", dati, csrf: sessione.csrf });
+      window.location.assign(accesso.destinazione);
     } catch (errore) {
       mostraEsito(stato, errore.stato ? errore.message : "Impossibile completare l’accesso.", true);
       form.elements.password.select();

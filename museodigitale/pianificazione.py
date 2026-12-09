@@ -614,7 +614,7 @@ def catalogo_del_giorno(data, pagina, modalita):
     return risultato
 
 
-def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None, ricerca=""):
+def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=None, stato=None, ricerca="", economica=True):
     """Filtra per data dell’accesso principale e per tutte le componenti del pacchetto."""
     query = select(Prenotazione).options(selectinload(Prenotazione.righe_tariffarie))
     query = query.join(Sessione, Sessione.id == Prenotazione.sessione_id)
@@ -641,7 +641,7 @@ def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=
     elif stato:
         raise ErroreApplicativo(400, "dati_non_validi", "Stato della prenotazione non valido.")
     query = query.order_by(Sessione.inizio_utc.desc(), Prenotazione.id.desc())
-    return _pagina(query, pagina, PAGINA_SESSIONI, servizi.rappresenta_prenotazione)
+    return _pagina(query, pagina, PAGINA_SESSIONI, lambda p: servizi.rappresenta_prenotazione(p, economica=economica))
 
 
 def audioguide_giorno(data):
@@ -659,3 +659,28 @@ def audioguide_giorno(data):
         for identificativo, istante, titolo, totale in db.session.execute(query)
     ]
     return {"data": data, "totale": sum(riga["audioguide"] for riga in righe), "sessioni": righe}
+
+def appuntamenti_personali(guida_id, periodo):
+    """Proietta solo gli impegni della guida autenticata e i conteggi aggregati."""
+    adesso = servizi.ora_utc()
+    oggi = data_locale(adesso)
+    query = select(Sessione, servizi.posti_attivi_sessione()).options(joinedload(Sessione.visita))
+    query = query.where(Sessione.guida_id == guida_id)
+    if periodo == "storico":
+        query = query.where(Sessione.inizio_utc <= adesso).order_by(Sessione.inizio_utc.desc(), Sessione.id)
+    elif periodo in {"oggi", "7", "30"}:
+        inizio, fine = limiti_giorno(oggi.isoformat())
+        if periodo != "oggi":
+            _, fine = limiti_giorno((oggi + timedelta(days=int(periodo) - 1)).isoformat())
+            inizio = adesso
+        query = query.where(Sessione.inizio_utc >= inizio, Sessione.inizio_utc < fine)
+        query = query.order_by(Sessione.inizio_utc, Sessione.id)
+    else:
+        raise ErroreApplicativo(400, "periodo_non_valido", "Scegli un periodo previsto.")
+    appuntamenti = [
+        {**servizi.dettaglio_accesso(s), "fine_utc": servizi.data_iso(s.inizio_utc + timedelta(minutes=s.durata_minuti)),
+         "capienza": s.capienza, "partecipanti": posti, "disponibilita": s.capienza - posti}
+        for s, posti in db.session.execute(query)
+    ]
+    return {"appuntamenti": appuntamenti, "visite": len(appuntamenti),
+            "partecipanti": sum(voce["partecipanti"] for voce in appuntamenti)}
