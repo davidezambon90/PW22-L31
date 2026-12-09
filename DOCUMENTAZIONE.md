@@ -1,4 +1,6 @@
-# PW22 – MuseoDigitale | Diario tecnico
+# PW22 – MuseoDigitale | Diario tecnico storico
+
+> Per la versione finale fare riferimento a [Architettura, modello ER, diagrammi e API consolidati](docs/ARCHITETTURA.md). Le milestone seguenti sono testimonianze cronologiche: schemi, prezzi, permessi, istruzioni e conteggi intermedi non descrivono necessariamente il rilascio finale.
 
 Il progetto del corso di laurea L-31 simula il flusso di un piccolo museo che pubblica visite con capienza limitata. Il diario registra il lavoro svolto per milestone e raccoglie il materiale utilizzabile nella relazione universitaria.
 
@@ -1201,3 +1203,10 @@ Le schede del catalogo, la ricerca per giorno e le fasce orarie usano i posti di
 Il menu nativo della mostra abbinata usa le stesse diciture nelle opzioni e mostra il badge sull’accesso selezionato con disponibilità limitata. Le fasce esaurite già escluse dal modulo restano fuori dalle opzioni. Il contrasto testo-sfondo misurato sui badge è **6,36:1** per il rosso e **7,37:1** per l’ambra.
 
 `python -m pytest -q` ha superato **194 test**. Chromium a **1536×864** e **390×844** ha verificato i valori 0, 1, 2, 5 e 6, il pulsante disabilitato nelle schede esaurite e il preventivo combinato con due posti residui. In un caso con un solo posto residuo, il preventivo resta bloccato perché la validazione considera anche il contatore disabilitato del biglietto mostra. Il comportamento è stato riprodotto anche con il frontend precedente. [Catalogo desktop](docs/screenshot/disponibilita-catalogo.png) · [Catalogo mobile](docs/screenshot/disponibilita-catalogo-mobile.png) · [Fasce orarie mobile](docs/screenshot/disponibilita-fasce-mobile.png) · [Mostra abbinata](docs/screenshot/disponibilita-abbinamento.png)
+
+
+## Chiusura del prototipo
+
+I commit successivi alla rifinitura degli stati di disponibilità hanno rimosso gli importi dalle schede pubbliche, mantenendoli nel listino e nel percorso di prenotazione; il componente di paginazione nasconde i controlli quando la lista ha al massimo una pagina, e il modulo recupera tutte le fasce prenotabili del giorno, mantenendo la preselezione anche oltre la prima pagina dell'API. Il riferimento applicativo finale è [d75b31e](https://github.com/davidezambon90/PW22-L31/commit/d75b31e3c1edb6c00c661003b9abc9619eb4bdec). Il collaudo di sviluppo riporta 194 test pytest superati e Chromium a 1536×864 e 390×844, incluso un caso con 16 fasce. Le verifiche non sono state rieseguite durante il consolidamento documentale. Rimane il caso limite del preventivo con un posto residuo già segnalato sopra.
+
+Il documento [ARCHITETTURA.md](docs/ARCHITETTURA.md) costituisce il riferimento unitario per il report universitario; il presente diario conserva la storia del progetto e dei collaudi.
