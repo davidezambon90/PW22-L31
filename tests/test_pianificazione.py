@@ -155,3 +155,17 @@ def test_sessione_singola_e_filtro_giorno_locale(admin_client, esperienza):
     filtro = f"{BASE}/sessioni?visita_id={visita_id}&data=2035-06-05"
     assert client.get(filtro).json["elementi"] == [risposta.json]
     assert client.get(f"/api/esperienze/{visita_id}/sessioni?data=2035-06-04").json["elementi"] == []
+
+
+def test_metadati_paginati_e_compatibilita_pagina_fuori_intervallo(client, crea_visita):
+    for numero in range(7):
+        crea_visita(titolo=f"Atlante {numero}")
+    crea_visita(titolo="Altra esperienza")
+    for pagina, numero, altre in ((1, 6, True), (2, 1, False), (3, 0, False)):
+        risposta = client.get("/api/esperienze", query_string={"q": "Atlante", "pagina": pagina})
+        assert risposta.status_code == 200
+        dati = risposta.json
+        assert (dati["totale"], dati["pagine"], dati["per_pagina"]) == (7, 2, 6)
+        assert (dati["pagina"], len(dati["elementi"]), dati["ha_altre"]) == (pagina, numero, altre)
+    vuoto = client.get("/api/esperienze?q=Assente").json
+    assert (vuoto["totale"], vuoto["pagine"], vuoto["elementi"]) == (0, 0, [])

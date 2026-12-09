@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from . import servizi
+from . import pianificazione, servizi
 from .modelli import RichiestaInformazioni, db
 from .servizi import ErroreApplicativo, intero_positivo, testo_obbligatorio
 
@@ -58,9 +58,7 @@ def elenco(pagina, categoria, stato):
     elif stato:
         raise ErroreApplicativo(400, "stato_non_valido", "Scegli uno stato valido.")
     query = query.order_by(RichiestaInformazioni.creata_il.desc(), RichiestaInformazioni.id.desc())
-    righe = list(db.session.scalars(query.offset((pagina - 1) * LIMITE_PAGINA).limit(LIMITE_PAGINA + 1)))
-    return {"elementi": [_rappresenta(riga) for riga in righe[:LIMITE_PAGINA]], "pagina": pagina,
-            "ha_altre": len(righe) > LIMITE_PAGINA}
+    return pianificazione.pagina_query(query, pagina, LIMITE_PAGINA, _rappresenta)
 
 
 def contrassegna(richiesta_id, dati):

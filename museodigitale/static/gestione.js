@@ -1,3 +1,4 @@
+import { collegaPaginazione } from "./paginazione.js";
 import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -114,38 +115,33 @@ function statoGuida(guida) {
 function collegaRegistro(gestisciErrore) {
   const filtri = el("filtri-prenotazioni");
   const esito = el("stato-elenco-prenotazioni");
-  const pagine = el("pagine-prenotazioni");
-  let pagina = 1;
-  let progressivo = 0;
   let attesa;
   richiesta("/api/listino").then(({ formule }) => {
     for (const formula of formule) filtri.elements.formula.add(new Option(formula.etichetta, formula.id));
     filtri.elements.formula.add(new Option("Storica", "storica"));
   }).catch((errore) => gestisciErrore(errore, esito));
 
-  async function carica(numero = 1) {
-    clearTimeout(attesa);
-    const versione = ++progressivo;
-    const parametri = new URLSearchParams(new FormData(filtri));
-    parametri.set("pagina", numero);
-    try {
-      const risposta = await richiesta(API + "/prenotazioni?" + parametri);
-      if (versione !== progressivo) return;
-      pagina = numero;
+  const paginazione = collegaPaginazione(el("pagine-prenotazioni"), {
+    leggi(pagina, filtriApplicati) {
+      const parametri = new URLSearchParams(filtriApplicati);
+      parametri.set("pagina", pagina);
+      return richiesta(API + "/prenotazioni?" + parametri);
+    },
+    mostra(risposta) {
       el("lista-prenotazioni").replaceChildren(...risposta.elementi.map(vocePrenotazione));
-      pagine.hidden = pagina === 1 && !risposta.ha_altre;
-      pagine.querySelector(".numero-pagina").textContent = "Pagina " + pagina;
-      pagine.querySelector(".indietro").disabled = pagina <= 1;
-      pagine.querySelector(".avanti").disabled = !risposta.ha_altre;
       mostraEsito(esito, risposta.elementi.length ? "" : "Nessuna prenotazione per i filtri selezionati.");
-    } catch (errore) {
-      if (versione === progressivo) gestisciErrore(errore, esito);
-    }
+    },
+    errore: (errore) => gestisciErrore(errore, esito),
+  });
+
+  function carica() {
+    clearTimeout(attesa);
+    return paginazione.carica(new FormData(filtri));
   }
 
   filtri.elements.q.addEventListener("input", () => {
     // Invalida subito le risposte delle ricerche precedenti, anche durante il debounce.
-    ++progressivo;
+    paginazione.invalida();
     clearTimeout(attesa);
     attesa = setTimeout(() => carica(), 300);
   });
@@ -155,8 +151,6 @@ function collegaRegistro(gestisciErrore) {
     carica();
   });
   filtri.addEventListener("submit", (evento) => { evento.preventDefault(); carica(); });
-  pagine.querySelector(".indietro").addEventListener("click", () => carica(pagina - 1));
-  pagine.querySelector(".avanti").addEventListener("click", () => carica(pagina + 1));
   return carica;
 }
 

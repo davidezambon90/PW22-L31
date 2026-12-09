@@ -310,3 +310,33 @@ def test_integrita_segnala_feedback_incoerente(app, ordine, ora_fissa):
     assert controllo.exit_code != 0
     assert "Feedback 1: prenotazione annullata" in controllo.output
     assert "Feedback 1: compilato prima del termine degli accessi" in controllo.output
+
+
+@pytest.mark.parametrize("ruolo", ["amministratore", "operatore"])
+def test_periodo_soddisfazione_indipendente_e_filtri_condivisi(app, admin_client, ordine, ora_fissa, ruolo):
+    admin, _ = admin_client
+    for giorni, voto in ((1, 5), (15, 3), (60, 2), (120, 2)):
+        fine = ora_fissa - timedelta(days=giorni)
+        _, accesso, museo, mostra = ordine(fine=fine, fine_mostra=fine + timedelta(hours=2) if giorni == 1 else None)
+        if mostra:
+            with app.app_context():
+                db.session.get(Visita, museo).categoria = "Rotte"
+                db.session.get(Visita, mostra).categoria = "Mappe"
+                db.session.commit()
+        esito = admin.post(INVIO, json={**accesso, **PUNTEGGI, "punteggio_complessivo": voto})
+        assert esito.status_code == 201
+    client = admin
+    if ruolo == "operatore":
+        crea(admin_client, "operatore", "operatore")
+        client = app.test_client()
+        accedi(client, "operatore")
+    for periodo, totale in (("7", 1), ("30", 2), ("90", 3), ("storico", 4)):
+        dati = client.get("/api/admin/dashboard", query_string={"periodo": "futuro", "periodo_soddisfazione": periodo}).json
+        assert dati["visite_future"] == 0 and dati["feedback_ricevuti"] == totale
+        assert ("totale_previsto_cent" in dati) == (ruolo == "amministratore")
+    for filtri, attesi in (({"modalita": "mostra", "categoria": "Mappe"}, 1),
+                           ({"modalita": "mostra", "categoria": "Rotte"}, 0)):
+        dati = client.get("/api/admin/dashboard", query_string=filtri).json
+        assert dati["feedback_ricevuti"] == attesi
+        assert dati["soddisfazione_media"] == (5 if attesi else None)
+    assert client.get("/api/admin/dashboard?periodo_soddisfazione=ignoto").status_code == 400

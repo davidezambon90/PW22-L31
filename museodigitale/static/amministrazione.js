@@ -1,3 +1,4 @@
+import { collegaPaginazione } from "./paginazione.js";
 import { collegaInformazioni, collegaOrari, collegaPanoramica } from "./operativita.js";
 import { euro, formatoData, mostraEsito, portaAlCampo, richiesta } from "./api.js";
 import { collegaTariffe } from "./listino-admin.js";
@@ -12,8 +13,6 @@ const formSessione = elemento("form-sessione");
 const formEsperienza = elemento("form-esperienza");
 const formRegola = elemento("form-regola");
 const filtri = elemento("filtri-sessioni");
-const pagine = { sessioni: 1, esperienze: 1, programmazioni: 1 };
-const richieste = { sessioni: 0, esperienze: 0, programmazioni: 0 };
 const modifica = { sessione: null, esperienza: null, regola: null };
 const nomiFrequenze = { singola: "Data singola", settimanale: "Settimanale", mensile: "Mensile" };
 const giorniBrevi = ["", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
@@ -278,28 +277,27 @@ const statiVuoti = {
   programmazioni: "Nessuna programmazione registrata.",
 };
 
-async function caricaLista(tipo, pagina = 1) {
-  const progressivo = ++richieste[tipo];
+const paginazioni = Object.fromEntries(Object.keys(voci).map((tipo) => {
   const esito = elemento("stato-" + tipo);
-  const lista = elemento("lista-" + tipo);
-  mostraEsito(esito, "Caricamento…");
-  try {
-    const parametri = tipo === "sessioni" ? new URLSearchParams(new FormData(filtri)) : new URLSearchParams();
-    for (const campo of ["visita_id", "guida_id"]) if (!parametri.get(campo)) parametri.delete(campo);
-    parametri.set("pagina", pagina);
-    const risultato = await richiesta(API + "/" + tipo + "?" + parametri);
-    if (progressivo !== richieste[tipo]) return;
-    pagine[tipo] = pagina;
-    lista.replaceChildren(...risultato.elementi.map(voci[tipo]));
-    mostraEsito(esito, risultato.elementi.length ? "" : statiVuoti[tipo]);
-    const navigazione = elemento("pagine-" + tipo);
-    navigazione.hidden = pagina === 1 && !risultato.ha_altre;
-    navigazione.querySelector(".numero-pagina").textContent = "Pagina " + pagina;
-    navigazione.querySelector(".indietro").disabled = pagina === 1;
-    navigazione.querySelector(".avanti").disabled = !risultato.ha_altre;
-  } catch (errore) {
-    if (progressivo === richieste[tipo]) gestisciErrore(errore, esito);
-  }
+  return [tipo, collegaPaginazione(elemento("pagine-" + tipo), {
+    leggi(pagina, filtriApplicati) {
+      const parametri = new URLSearchParams(filtriApplicati);
+      parametri.set("pagina", pagina);
+      mostraEsito(esito, "Caricamento…");
+      return richiesta(API + "/" + tipo + "?" + parametri);
+    },
+    mostra(risultato) {
+      elemento("lista-" + tipo).replaceChildren(...risultato.elementi.map(voci[tipo]));
+      mostraEsito(esito, risultato.elementi.length ? "" : statiVuoti[tipo]);
+    },
+    errore: (errore) => gestisciErrore(errore, esito),
+  })];
+}));
+
+function caricaLista(tipo) {
+  const parametri = tipo === "sessioni" ? new URLSearchParams(new FormData(filtri)) : new URLSearchParams();
+  for (const campo of ["visita_id", "guida_id"]) if (!parametri.get(campo)) parametri.delete(campo);
+  return paginazioni[tipo].carica(parametri);
 }
 
 async function caricaPrenotazioni(sessione) {
@@ -373,7 +371,7 @@ async function salvaEsperienza(dati, id) {
   dati.capienza_predefinita = Number(dati.capienza_predefinita);
   await scrivi("/esperienze" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaEsperienza();
-  await Promise.all([caricaLista("esperienze"), caricaOpzioniVisite()]);
+  await Promise.all([id ? paginazioni.esperienze.aggiorna() : caricaLista("esperienze"), caricaOpzioniVisite()]);
   return id ? "Tipo di visita aggiornato." : "Tipo di visita creato.";
 }
 
@@ -389,7 +387,7 @@ async function salvaSessione(dati, id) {
   numeriAccesso(dati);
   await scrivi("/sessioni" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaSessione();
-  await Promise.all([caricaLista("sessioni"), caricaDashboard()]);
+  await Promise.all([id ? paginazioni.sessioni.aggiorna() : caricaLista("sessioni"), caricaDashboard()]);
   return id ? "Sessione aggiornata." : "Sessione creata.";
 }
 
@@ -457,7 +455,7 @@ async function salvaRegola(dati, id) {
   datiRegola(dati, id);
   const risposta = await scrivi("/programmazioni" + (id ? "/" + id : ""), id ? "PATCH" : "POST", dati);
   impostaRegola();
-  await Promise.all([caricaLista("programmazioni"), caricaDashboard()]);
+  await Promise.all([id ? paginazioni.programmazioni.aggiorna() : caricaLista("programmazioni"), caricaDashboard()]);
   return id ? "Regola aggiornata. Usa Genera sessioni per aggiungere le nuove fasce." : esitoGenerazione(risposta);
 }
 
@@ -493,10 +491,7 @@ const gestione = collegaGestione({
 
 for (const tipo of viste) {
   document.querySelector('[data-vista="' + tipo + '"]').addEventListener("click", () => attivaVista(tipo));
-  const navigazione = elemento("pagine-" + tipo);
-  if (!navigazione || !["sessioni", "esperienze", "programmazioni"].includes(tipo)) continue;
-  navigazione.querySelector(".indietro").addEventListener("click", () => caricaLista(tipo, pagine[tipo] - 1));
-  navigazione.querySelector(".avanti").addEventListener("click", () => caricaLista(tipo, pagine[tipo] + 1));
+
 }
 filtri.addEventListener("submit", (evento) => {
   evento.preventDefault();

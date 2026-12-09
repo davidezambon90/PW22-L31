@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_paginazione.html" import controlli %}
 {% block titolo %}{{ "Amministrazione" if completo else "Area operativa" }} · Museo Atlante{% endblock %}
 {% block classe_pagina %}pagina-admin{% endblock %}
 {% block script %}
@@ -60,17 +61,26 @@
         <div class="scheda"><dt>Audioguide richieste</dt><dd id="audioguide_totali">—</dd></div>
       </dl>
       <div class="scheda pannello-admin">
+        <h2>Prenotazioni per fascia oraria</h2>
+        <p id="stato-distribuzione" class="nota"></p>
+        <ul class="distribuzione-orari" id="distribuzione-orari"></ul>
+      </div>
+      <div class="scheda pannello-admin pannello-soddisfazione">
         <h2>Soddisfazione dei visitatori</h2>
-        <p class="nota">Visite concluse negli ultimi 30 giorni.</p>
+        <div class="campo">
+          <label for="panorama-soddisfazione">Periodo delle visite concluse</label>
+          <select id="panorama-soddisfazione">
+            <option value="7">Ultimi 7 giorni</option>
+            <option value="30" selected>Ultimi 30 giorni</option>
+            <option value="90">Ultimi 90 giorni</option>
+            <option value="storico">Tutto lo storico</option>
+          </select>
+        </div>
+        <p id="stato-soddisfazione" class="esito" role="status" hidden></p>
         <dl class="indicatori indicatori-feedback">
           <div class="scheda"><dt>Soddisfazione complessiva</dt><dd id="soddisfazione_media">—</dd></div>
           <div class="scheda"><dt>Feedback ricevuti</dt><dd id="feedback_ricevuti">—</dd></div>
         </dl>
-      </div>
-      <div class="scheda pannello-admin">
-        <h2>Prenotazioni per fascia oraria</h2>
-        <p id="stato-distribuzione" class="nota"></p>
-        <ul class="distribuzione-orari" id="distribuzione-orari"></ul>
       </div>
     </section>
 
@@ -101,11 +111,7 @@
         <div class="scheda">
           <p id="stato-sessioni" class="esito" role="status"></p>
           <ul id="lista-sessioni" class="lista-gestione"></ul>
-          <div class="paginazione" id="pagine-sessioni" hidden>
-            <button type="button" class="bordo indietro">‹ Precedente</button>
-            <span class="numero-pagina"></span>
-            <button type="button" class="bordo avanti">Successiva ›</button>
-          </div>
+          {{ controlli("pagine-sessioni", "Sessioni", "Nessuna sessione") }}
         </div>
         <div class="scheda">
           <h2 id="titolo-editor-sessione">Nuova sessione</h2>
@@ -139,11 +145,7 @@
           <p class="nota descrizione-gestione">Gestisci i percorsi della collezione e delle visite guidate.</p>
           <p id="stato-esperienze" class="esito" role="status"></p>
           <ul id="lista-esperienze" class="lista-gestione"></ul>
-          <div class="paginazione" id="pagine-esperienze" hidden>
-            <button type="button" class="bordo indietro">‹ Precedente</button>
-            <span class="numero-pagina"></span>
-            <button type="button" class="bordo avanti">Successiva ›</button>
-          </div>
+          {{ controlli("pagine-esperienze", "Esperienze", "Nessuna esperienza") }}
         </div>
         <div class="scheda">
           <h2 id="titolo-editor-esperienza">Nuovo tipo di visita</h2>
@@ -172,11 +174,7 @@
           <p class="nota">Modificare una regola lascia in calendario le sessioni già create. Usa Genera sessioni per aggiungere le nuove fasce.</p>
           <p id="stato-programmazioni" class="esito" role="status"></p>
           <ul id="lista-programmazioni" class="lista-gestione"></ul>
-          <div class="paginazione" id="pagine-programmazioni" hidden>
-            <button type="button" class="bordo indietro">‹ Precedente</button>
-            <span class="numero-pagina"></span>
-            <button type="button" class="bordo avanti">Successiva ›</button>
-          </div>
+          {{ controlli("pagine-programmazioni", "Programmazioni", "Nessuna programmazione") }}
         </div>
         <div class="scheda">
           <h2 id="titolo-editor-regola">Nuova programmazione</h2>
@@ -234,7 +232,7 @@
       <div class="scheda pannello-admin">
         <p id="stato-elenco-prenotazioni" class="esito" role="status"></p>
         <ul id="lista-prenotazioni" class="lista-gestione"></ul>
-        <div class="paginazione" id="pagine-prenotazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
+        {{ controlli("pagine-prenotazioni", "Prenotazioni", "Nessuna prenotazione") }}
       </div>
       <div class="scheda pannello-admin storico">
         <h2>Audioguide per giorno</h2>
@@ -378,7 +376,7 @@
       <div class="scheda pannello-admin">
         <p class="esito" role="status" id="stato-elenco-informazioni"></p>
         <ul class="lista-gestione" id="lista-informazioni"></ul>
-        <div class="paginazione" id="pagine-informazioni" hidden><button type="button" class="bordo indietro">‹ Precedente</button><span class="numero-pagina"></span><button type="button" class="bordo avanti">Successiva ›</button></div>
+        {{ controlli("pagine-informazioni", "Richieste", "Nessuna richiesta") }}
       </div>
     </section>
     {% endif %}

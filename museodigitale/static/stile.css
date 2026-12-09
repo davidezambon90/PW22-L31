@@ -101,12 +101,14 @@ small { color: var(--attenuato); }
 .nav-pubblica { display: flex; align-items: center; justify-content: center; gap: clamp(.8rem, 2vw, 2rem); }
 .nav-pubblica a, .ritorno { color: var(--testo); font-size: .91rem; font-weight: 650; text-decoration: none; }
 .nav-pubblica a:hover, .ritorno:hover { text-decoration: underline; }
-.azioni-testata { display: flex; align-items: center; justify-content: end; gap: clamp(.6rem, 1.25vw, 1.25rem); }
-/* Conserva lo spazio dell'accesso precedente per mantenere ferma la CTA Prenota. */
-.accesso-link { display: inline-flex; align-items: center; justify-content: end; width: 7.525rem; min-height: 2.75rem; color: var(--attenuato); }
-.accesso-link:hover { color: var(--verde-scuro); }
+.azioni-testata { display: flex; align-items: center; justify-content: end; gap: .875rem; }
+.accesso-link {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 2.8rem; height: 2.8rem; border: 1px solid var(--verde); border-radius: 50%; color: var(--verde);
+}
+.accesso-link:hover { background: var(--verde-tenue); }
 .accesso-link svg, .testa-visita svg, .link-pulsante svg, .ritorno svg { width: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-.accesso-link svg { width: 1.05rem; flex: none; }
+.accesso-link svg { width: 1.45rem; flex: none; }
 .ritorno { display: inline-flex; align-items: center; gap: .3rem; }
 .link-pulsante svg, .ritorno svg { width: .95rem; }
 .eroe { position: relative; isolation: isolate; display: grid; align-items: center; min-height: clamp(25rem, 31vw, 32rem); background: #172f28; color: var(--avorio); overflow: hidden; }
@@ -140,7 +142,6 @@ small { color: var(--attenuato); }
 .visita .descrizione { color: var(--attenuato); font-size: .94rem; margin: .65rem 0 1rem; overflow-wrap: anywhere; white-space: pre-line; }
 .visita .azioni { justify-content: space-between; margin-top: auto; border-top: 1px solid var(--bordo); padding-top: .45rem; }
 .durata-visita { color: var(--attenuato); font-size: .85rem; font-weight: 700; }
-.altre-visite { display: flex; margin: 1.2rem auto 0; }
 .pannello-prenotazione { margin-top: 1.4rem; padding: clamp(1rem, 3vw, 2rem); box-shadow: var(--ombra); scroll-margin-top: 1.25rem; }
 .pannello-prenotazione h2 { font-size: clamp(1.7rem, 3vw, 2.65rem); overflow-wrap: anywhere; }
 .griglia-prenotazione, .sezione-annulla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 4vw, 4rem); }
@@ -179,7 +180,11 @@ small { color: var(--attenuato); }
 .lista-gestione p { color: var(--attenuato); font-size: .84rem; margin-top: .24rem; overflow-wrap: anywhere; }
 .lista-gestione .azioni { flex: none; }
 .lista-gestione button { min-height: 2.5rem; font-size: .81rem; }
-.paginazione { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; font-size: .86rem; color: var(--attenuato); margin-top: .75rem; }
+.paginazione { display: grid; gap: .55rem; font-size: .86rem; color: var(--attenuato); margin-top: .75rem; }
+.riepilogo-paginazione { display: flex; flex-wrap: wrap; column-gap: .85rem; }
+.paginazione button { min-height: 2.75rem; padding-inline: .65rem; }
+.pannello-soddisfazione { margin-top: .85rem; }
+.pannello-soddisfazione .campo { max-width: 20rem; }
 .campi-affiancati { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
 .giorni { display: flex; flex-wrap: wrap; gap: .35rem .6rem; margin-top: .25rem; }
 .giorni label { display: inline-flex; align-items: center; min-height: 2.3rem; }
@@ -254,16 +259,13 @@ td { font-size: .89rem; }
   .pagina-pubblica .barra { min-height: 4.15rem; column-gap: .4rem; }
   .pagina-pubblica .barra > .marchio { font-size: 1.12rem; gap: .45rem; }
   .pagina-pubblica .barra > .marchio img { width: 1.9rem; height: 1.9rem; }
-  .azioni-testata { margin-left: auto; gap: .2rem; }
+  .azioni-testata { margin-left: auto; gap: .75rem; }
   .azioni-testata .prenota-link { padding-inline: .6rem; }
-  .accesso-link { justify-content: center; width: 2.4rem; }
-  .accesso-link svg { width: 1.2rem; }
 }
 @media (max-width: 360px) {
   .pagina-pubblica .barra > .marchio { font-size: 1rem; gap: .35rem; }
   .pagina-pubblica .barra > .marchio img { width: 1.5rem; height: 1.5rem; }
   .azioni-testata .prenota-link { font-size: .8rem; }
-  .accesso-link { width: 2rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -571,6 +573,7 @@ summary { cursor: pointer; }
 .opzioni-feedback input:checked + span { font-weight: 900; text-decoration: underline; }
 
 .indicatori-feedback { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); margin-block: .9rem; }
+.pannello-soddisfazione .indicatori-feedback { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0; }
 .feedback-grafici {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   gap: .85rem; align-items: start; margin-block: 1rem;

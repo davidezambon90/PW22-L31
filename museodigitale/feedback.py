@@ -95,7 +95,7 @@ def _limiti(periodo, da, a, adesso):
     return inizio, fine
 
 
-def _coorte(adesso, limiti=None, formula=None, esperienza=None):
+def _coorte(adesso, limiti=None, formula=None, esperienza=None, *, modalita="", categoria=""):
     """Seleziona una riga per prenotazione idonea, anche con due accessi."""
     mostra = aliased(Sessione)
     fine_museo = func.julianday(Sessione.inizio_utc, func.printf("+%d minutes", Sessione.durata_minuti))
@@ -116,6 +116,10 @@ def _coorte(adesso, limiti=None, formula=None, esperienza=None):
         query = query.where(Prenotazione.formula == formula)
     if esperienza:
         query = query.where(or_(Sessione.visita_id == esperienza, mostra.visita_id == esperienza))
+    if modalita or categoria:
+        visite = select(Visita.id)
+        visite = servizi._filtra_tipo(visite, modalita, categoria)
+        query = query.where(or_(Sessione.visita_id.in_(visite), mostra.visita_id.in_(visite)))
     return query.subquery()
 
 
@@ -123,10 +127,11 @@ def _media(valore):
     return round(valore, 2) if valore is not None else None
 
 
-def panoramica(adesso=None, *, storico_intero=False):
+def panoramica(adesso=None, *, storico_intero=False, periodo="30", modalita="", categoria=""):
     """Espone soltanto conteggio e media complessiva, senza risposte individuali."""
     adesso = adesso if adesso is not None else servizi.ora_utc()
-    coorte = _coorte(adesso, None if storico_intero else _limiti("30", None, None, adesso))
+    limiti = None if storico_intero or periodo == "storico" else _limiti(periodo, None, None, adesso)
+    coorte = _coorte(adesso, limiti, modalita=modalita, categoria=categoria)
     idonee, ricevuti, media = db.session.execute(
         select(func.count(), func.count(Feedback.id), func.avg(Feedback.punteggio_complessivo))
         .select_from(coorte).outerjoin(Feedback, Feedback.prenotazione_id == coorte.c.prenotazione_id)
@@ -199,5 +204,5 @@ def riepilogo(filtri):
         },
         "medie": dict(zip(CAMPI_PUNTEGGIO, map(_media, medie), strict=True)),
         "distribuzione": {i: distribuzione.get(i, 0) for i in range(1, 6)},
-        "elenco": pianificazione._pagina(elenco, pagina, 10, _riga),
+        "elenco": pianificazione.pagina_query(elenco, pagina, 10, _riga),
     }

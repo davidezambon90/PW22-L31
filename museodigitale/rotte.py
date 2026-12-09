@@ -213,11 +213,15 @@ def prenotazioni_admin(visita_id):
 
 @admin.get("/dashboard")
 def dashboard():
+    modalita, categoria = request.args.get("modalita", ""), request.args.get("categoria", "")
     indicatori = servizi.indicatori_dashboard(
         request.args.get("periodo", "futuro"), request.args.get("da"), request.args.get("a"),
-        request.args.get("modalita", ""), request.args.get("categoria", ""), economica=_accesso_economico(),
+        modalita, categoria, economica=_accesso_economico(),
     )
-    return jsonify({**indicatori, **feedback.panoramica()})
+    soddisfazione = feedback.panoramica(
+        periodo=request.args.get("periodo_soddisfazione", "30"), modalita=modalita, categoria=categoria,
+    )
+    return jsonify({**indicatori, **soddisfazione})
 
 
 @admin.get("/feedback")

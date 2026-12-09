@@ -48,14 +48,28 @@ def numero_pagina(valore):
     return pagina
 
 
-def _pagina(query, pagina, limite, rappresenta):
-    """Legge una riga in più per sapere se è disponibile la pagina successiva."""
-    righe = db.session.execute(query.offset((pagina - 1) * limite).limit(limite + 1)).all()
-    return {
-        "elementi": [rappresenta(*riga) for riga in righe[:limite]],
-        "pagina": pagina,
-        "ha_altre": len(righe) > limite,
-    }
+def _metadati(pagina, limite, totale):
+    pagine = (totale + limite - 1) // limite
+    return {"pagina": pagina, "ha_altre": pagina < pagine,
+            "totale": totale, "pagine": pagine, "per_pagina": limite}
+
+
+def pagina_query(query, pagina, limite, rappresenta):
+    """Conta gli stessi risultati filtrati letti dalla pagina, prima del limite."""
+    righe = db.session.execute(
+        query.add_columns(func.count().over()).offset((pagina - 1) * limite).limit(limite)
+    ).all()
+    # Una pagina oltre il limite resta vuota per i client precedenti.
+    totale = righe[0][-1] if righe else (
+        db.session.scalar(select(func.count()).select_from(query.order_by(None).subquery())) if pagina > 1 else 0
+    )
+    return {"elementi": [rappresenta(*riga[:-1]) for riga in righe], **_metadati(pagina, limite, totale)}
+
+
+def _pagina_fasce(fasce, pagina):
+    inizio = (pagina - 1) * PAGINA_SESSIONI
+    return {"elementi": [_sessione(*riga) for riga in fasce[inizio:inizio + PAGINA_SESSIONI]],
+            **_metadati(pagina, PAGINA_SESSIONI, len(fasce))}
 
 
 def _carica(modello, identificativo, nome):
@@ -101,7 +115,7 @@ def elenco_esperienze(*, pagina=1, ricerca="", categoria="", data=None, modalita
             Sessione.inizio_utc < fine,
         )
         query = query.where(sessioni_del_giorno.exists())
-    risultato = _pagina(query, pagina, PAGINA_ESPERIENZE, _esperienza)
+    risultato = pagina_query(query, pagina, PAGINA_ESPERIENZE, _esperienza)
     risultato["categorie"] = categorie()
     if dettagli:
         _aggiungi_prossimi_accessi(risultato["elementi"], data)
@@ -255,10 +269,7 @@ def date_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id):
 def sessioni_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id, data, pagina):
     """Mostra le sole fasce valide per il giorno selezionato, con la paginazione esistente."""
     fasce = _fasce_prenotabili(visita_id, formula, mostra_id, sessione_mostra_id, data)
-    inizio = (pagina - 1) * PAGINA_SESSIONI
-    fine = inizio + PAGINA_SESSIONI
-    return {"elementi": [_sessione(*riga) for riga in fasce[inizio:fine]],
-            "pagina": pagina, "ha_altre": len(fasce) > fine}
+    return _pagina_fasce(fasce, pagina)
 
 
 def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future",
@@ -299,7 +310,7 @@ def elenco_sessioni(*, pagina=1, visita_id=None, data=None, periodo="future",
         query = query.order_by(Sessione.inizio_utc.desc(), Sessione.id.desc())
     else:
         query = query.order_by(Sessione.inizio_utc, Sessione.id)
-    return _pagina(query, pagina, PAGINA_SESSIONI, _sessione)
+    return pagina_query(query, pagina, PAGINA_SESSIONI, _sessione)
 
 
 def _dati_accesso(visita, dati, esistente=None):
@@ -385,7 +396,7 @@ def _regola(regola):
 
 def elenco_programmazioni(pagina):
     query = select(Programmazione).options(joinedload(Programmazione.visita)).order_by(Programmazione.id.desc())
-    return _pagina(query, pagina, PAGINA_PROGRAMMAZIONI, _regola)
+    return pagina_query(query, pagina, PAGINA_PROGRAMMAZIONI, _regola)
 
 
 def _leggi_fasce(valori):
@@ -586,10 +597,7 @@ def sessioni_per_mostra(visita_id, mostra_id, data, pagina):
         (s, occupati) for s, occupati in _accessi_del_giorno(data, visita.modalita)
         if s.visita_id == visita_id and any(servizi.coppia_prenotabile(s, m, occupati, om) for m, om in mostre)
     ]
-    inizio = (pagina - 1) * PAGINA_SESSIONI
-    fine = inizio + PAGINA_SESSIONI
-    return {"elementi": [_sessione(*riga) for riga in compatibili[inizio:fine]],
-            "pagina": pagina, "ha_altre": len(compatibili) > fine}
+    return _pagina_fasce(compatibili, pagina)
 
 
 def catalogo_del_giorno(data, pagina, modalita):
@@ -641,7 +649,7 @@ def prenotazioni_filtrate(*, pagina, da=None, a=None, formula=None, sessione_id=
     elif stato:
         raise ErroreApplicativo(400, "dati_non_validi", "Stato della prenotazione non valido.")
     query = query.order_by(Sessione.inizio_utc.desc(), Prenotazione.id.desc())
-    return _pagina(query, pagina, PAGINA_SESSIONI, lambda p: servizi.rappresenta_prenotazione(p, economica=economica))
+    return pagina_query(query, pagina, PAGINA_SESSIONI, lambda p: servizi.rappresenta_prenotazione(p, economica=economica))
 
 
 def audioguide_giorno(data):

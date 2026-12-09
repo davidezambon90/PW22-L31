@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_paginazione.html" import controlli %}
 {% block classe_pagina %}pagina-pubblica{% endblock %}
 {% macro euro(cent) -%}
   {{ '−' if cent < 0 else '' }}{{ '%d,%02d €'|format((cent|abs) // 100, (cent|abs) % 100) }}
@@ -119,7 +120,7 @@
         </section>
       </div>
       <div id="elenco-giorno" class="griglia-visite" hidden></div>
-      <button id="altre-del-giorno" class="bordo altre-visite" type="button" hidden>Mostra altri orari</button>
+      {{ controlli("altre-del-giorno", "Sessioni", "Nessuna sessione") }}
       <template id="illustrazione-mostra">
         <img src="{{ url_for('static', filename='media/carta-nautica.webp') }}" width="1200" height="800"
              loading="lazy" alt="Carta nautica con uno strumento di navigazione in ottone">
@@ -172,7 +173,7 @@
               <legend id="titolo-fasce">Fasce orarie · ora di Roma</legend>
               <div id="fasce" class="fasce"></div>
             </fieldset>
-            <button id="altre-sessioni" type="button" class="bordo" hidden>Mostra altri orari</button>
+            {{ controlli("altre-sessioni", "Fasce orarie", "Nessuna fascia oraria") }}
             <div id="campo-mostra" class="campo" hidden>
               <label for="fascia-mostra">Secondo accesso · mostra</label><select id="fascia-mostra"></select>
               <small id="nota-mostra"></small>

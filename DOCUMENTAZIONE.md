@@ -1155,3 +1155,31 @@ Il codice `gratuito` ora appare come **Ingresso gratuito** a € 0 per persona. 
 - `python -m pytest -q` ha superato 191 test, inclusi i 189 preesistenti. I due nuovi casi esercitano l’aggiornamento ripetuto a partire dalle due vecchie descrizioni, la conferma a € 0, la conservazione del prezzo personalizzato e della riga storica. Le prove RBAC verificano anche le risposte HTTP 403 per le scritture dirette dell’operatore su Guide e Orari.
 - Chromium a 1536×864 e 390×844 ha verificato posizione e larghezza di **Prenota**, accesso con la sola icona, login e destinazione per ruolo, schede Guide, Orari in sola lettura e preventivo a € 0. Eseguita una conferma di prenotazione a prezzo zero sul database dimostrativo temporaneo. [Homepage desktop](docs/screenshot/homepage.png) · [Homepage mobile](docs/screenshot/homepage-mobile.png) · [Login](docs/screenshot/login.png) · [Guide amministratore](docs/screenshot/guide.png) · [Guide operatore](docs/screenshot/guide-operatore.png) · [Guide operatore mobile](docs/screenshot/guide-operatore-mobile.png) · [Orari operatore](docs/screenshot/orari-operatore.png) · [Listino pubblico](docs/screenshot/biglietti-tariffe.png) · [Preventivo](docs/screenshot/preventivo-ingresso-gratuito.png)
 - Sul database dimostrativo aggiornato e utilizzato per il collaudo, `verifica-dati` ha restituito 0 incongruenze e 0 osservazioni legacy.
+
+## Panoramica e paginazione uniforme
+
+La Panoramica dei due ruoli gestionali segue l’ordine filtri, indicatori autorizzati, prenotazioni per fascia oraria e soddisfazione. Le due schede della soddisfazione occupano tutta la larghezza della sezione. Il nuovo selettore offre 7, 30, 90 giorni e tutto lo storico. Le statistiche seguono la conclusione locale dell’ultimo accesso della prenotazione. Tipologia e Categoria si applicano allo stesso accesso, principale o abbinato. Una prenotazione combinata compare una volta anche quando entrambi gli accessi corrispondono. Il filtro del periodo operativo continua a pilotare gli indicatori delle sessioni.
+
+`GET /api/admin/dashboard` accetta il parametro facoltativo `periodo_soddisfazione` con valori `7`, `30` (predefinito), `90` e `storico`. La forma della risposta e i permessi restano quelli della Panoramica. Il backend riutilizza la coorte dei feedback e la selezione per tipologia e categoria già presente.
+
+Il template `_paginazione.html` riutilizza le classi dei pulsanti e introduce un solo insieme di controlli, collegato da `paginazione.js`. Il componente coordina le richieste, ignora risposte obsolete, disabilita i pulsanti ai limiti e torna all’ultima pagina disponibile se il totale diminuisce. Il riepilogo riporta la posizione, l’intervallo e il totale filtrato. Il cambio dei filtri riparte dalla prima pagina. Il controllo si dispone su più righe quando lo spazio si riduce.
+
+| Liste interessate | Risultati per pagina |
+| --- | ---: |
+| Sessioni e registro Prenotazioni | 12 |
+| Programmazioni | 10 |
+| Esperienze nel gestionale | 6 |
+| Richieste informazioni | 12 |
+| Risposte Feedback | 10 |
+| Ricerca pubblica per giorno e fasce del modulo di prenotazione | 12 |
+
+Le API paginate aggiungono `totale`, `pagine` e `per_pagina` ai campi preesistenti `elementi`, `pagina` e `ha_altre`. Per Feedback i campi appartengono a `elenco`. Una pagina richiesta oltre il limite restituisce un elenco vuoto e il totale effettivo. Il conteggio SQL usa gli stessi filtri della lista e le liste di fasce già elaborate calcolano il totale prima della suddivisione. Guide, Mostre, Utenti e Agenda personale continuano a usare elenchi diretti. Il catalogo per esperienze conserva i caroselli e le relative frecce.
+
+La testata riutilizza l’icona SVG dell’Area riservata in un pulsante circolare da circa 45 px. L’icona è a destra di Prenota, conserva etichetta e tooltip e usa la palette istituzionale.
+
+### Verifiche
+
+- `python -m pytest -q` ha superato 194 test. Le nuove prove coprono i metadati con filtri, pagine vuote e compatibilità di quelle fuori intervallo, i periodi della soddisfazione, i filtri condivisi e i conteggi delle prenotazioni combinate per entrambi i ruoli.
+- Chromium ha verificato la gestione di due risposte fuori ordine e il ritorno alla prima pagina quando l’ultima richiesta di informazioni filtrata è stata contrassegnata come gestita.
+- Chromium a 1536×864 e 390×844 ha verificato l’ordine della dashboard per amministratore e operatore, i filtri condivisi, tutti i controlli delle otto liste, l’assenza di overflow, la selezione della fascia e il pulsante Area riservata. Verificati anche Agenda per il ruolo guida e il collaudo di regressione del questionario pubblico. [Dashboard amministratore](docs/screenshot/dashboard.png) · [Dashboard operatore mobile](docs/screenshot/dashboard-operatore-mobile.png) · [Sessioni](docs/screenshot/paginazione-sessioni.png) · [Prenotazioni mobile](docs/screenshot/paginazione-prenotazioni-mobile.png) · [Ricerca pubblica](docs/screenshot/paginazione-pubblica.png) · [Fasce mobile](docs/screenshot/paginazione-fasce-mobile.png) · [Testata](docs/screenshot/homepage.png)
+- `verifica-dati` sul database temporaneo di collaudo ha riportato 0 incongruenze e 0 osservazioni legacy.

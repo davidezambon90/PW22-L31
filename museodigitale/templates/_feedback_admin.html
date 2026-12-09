@@ -1,3 +1,4 @@
+{% from "_paginazione.html" import controlli %}
 <section id="vista-feedback" aria-labelledby="titolo-feedback-admin" hidden>
   <div class="scheda pannello-admin pannello-filtri">
     <h2 id="titolo-feedback-admin">Feedback dei visitatori</h2>
@@ -71,11 +72,7 @@
       <label class="solo-note-feedback"><input id="feedback-solo-note" type="checkbox" name="solo_note" value="1" form="filtri-feedback"> Solo feedback con osservazioni</label>
       <p class="nota" id="elenco-feedback-vuoto" hidden>Nessun feedback per i filtri selezionati.</p>
       <ul class="lista-gestione lista-feedback" id="elenco-feedback"></ul>
-      <div class="paginazione" id="pagine-feedback" hidden>
-        <button type="button" class="bordo indietro">‹ Precedente</button>
-        <span class="numero-pagina"></span>
-        <button type="button" class="bordo avanti">Successiva ›</button>
-      </div>
+      {{ controlli("pagine-feedback", "Feedback", "Nessun feedback") }}
     </section>
   </div>
 

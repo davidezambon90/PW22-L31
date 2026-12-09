@@ -1,3 +1,4 @@
+import { collegaPaginazione } from "./paginazione.js";
 import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -6,25 +7,37 @@ const API = "/api/admin";
 export function collegaPanoramica(gestisciErrore) {
   const filtri = el("filtri-dashboard");
   const esito = el("stato-dashboard");
-  const interi = ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali", "posti_disponibili",
-    "feedback_ricevuti"];
+  const periodoSoddisfazione = el("panorama-soddisfazione");
+  const esitoSoddisfazione = el("stato-soddisfazione");
+  const interi = ["visite_future", "prenotazioni_attive", "posti_prenotati", "posti_totali", "posti_disponibili"];
   let progressivo = 0;
 
   async function carica() {
     const versione = ++progressivo;
     const intervallo = filtri.elements.periodo.value === "personalizzato";
-    for (const nome of ["da", "a"]) {
-      const campo = filtri.elements[nome];
+    const { da, a } = filtri.elements;
+    for (const campo of [da, a]) {
       campo.parentElement.hidden = !intervallo;
       campo.disabled = !intervallo;
-      if (intervallo && !campo.value) {
-        mostraEsito(esito, "Seleziona inizio e fine dell’intervallo.");
-      }
     }
-    if (intervallo && (!filtri.elements.da.value || !filtri.elements.a.value)) return;
+    const problema = intervallo && (!da.value || !a.value
+      ? "Seleziona inizio e fine dell’intervallo."
+      : a.value < da.value ? "La data finale deve seguire quella iniziale." : "");
+    const parametri = new URLSearchParams(new FormData(filtri));
+    parametri.set("periodo_soddisfazione", periodoSoddisfazione.value);
+    if (problema) {
+      // La soddisfazione resta disponibile durante la compilazione dei filtri operativi.
+      mostraEsito(esito, problema);
+      parametri.set("periodo", "oggi");
+    }
     try {
-      const dati = await richiesta(API + "/dashboard?" + new URLSearchParams(new FormData(filtri)));
+      const dati = await richiesta(API + "/dashboard?" + parametri);
       if (versione !== progressivo) return;
+      el("feedback_ricevuti").textContent = dati.feedback_ricevuti.toLocaleString("it-IT");
+      el("soddisfazione_media").textContent = dati.soddisfazione_media === null
+        ? "—" : dati.soddisfazione_media.toLocaleString("it-IT") + " / 5";
+      mostraEsito(esitoSoddisfazione, "");
+      if (problema) return;
       for (const chiave of interi) el(chiave).textContent = dati[chiave].toLocaleString("it-IT");
       const totale = el("totale_previsto_cent");
       if (totale && "totale_previsto_cent" in dati) {
@@ -35,18 +48,17 @@ export function collegaPanoramica(gestisciErrore) {
       const annullate = el("prenotazioni_annullate");
       if (annullate) annullate.textContent = dati.prenotazioni_annullate.toLocaleString("it-IT");
       el("audioguide_totali").textContent = dati.audioguide.toLocaleString("it-IT");
-      el("soddisfazione_media").textContent = dati.soddisfazione_media === null
-        ? "—" : dati.soddisfazione_media.toLocaleString("it-IT") + " / 5";
       el("tasso_occupazione").textContent = dati.tasso_occupazione === null ? "—"
         : (dati.tasso_occupazione / 100).toLocaleString("it-IT", { style: "percent", maximumFractionDigits: 1 });
       mostraDistribuzione(dati.per_fascia);
       mostraEsito(esito, dati.visite_future ? "" : "Nessuna sessione per i filtri selezionati.");
     } catch (errore) {
-      if (versione === progressivo) gestisciErrore(errore, esito);
+      if (versione === progressivo) gestisciErrore(errore, problema ? esitoSoddisfazione : esito);
     }
   }
 
   filtri.addEventListener("change", carica);
+  periodoSoddisfazione.addEventListener("change", carica);
   filtri.addEventListener("submit", (evento) => evento.preventDefault());
   return carica;
 }
@@ -143,10 +155,7 @@ export function collegaOrari(scrivi, gestisciErrore) {
 export function collegaInformazioni(scrivi, gestisciErrore) {
   const form = el("filtri-informazioni");
   const esito = el("stato-elenco-informazioni");
-  const pagine = el("pagine-informazioni");
   const categorie = new Map([...form.elements.categoria.options].map((opzione) => [opzione.value, opzione.textContent]));
-  let pagina = 1;
-  let progressivo = 0;
 
   function voce(record) {
     const li = document.createElement("li");
@@ -169,7 +178,7 @@ export function collegaInformazioni(scrivi, gestisciErrore) {
         pulsante.disabled = true;
         try {
           await scrivi("/richieste-informazioni/" + record.id, "PATCH", { gestita: true });
-          await carica(1);
+          await paginazione.aggiorna();
           mostraEsito(esito, "Richiesta contrassegnata come gestita.");
         } catch (errore) {
           gestisciErrore(errore, esito);
@@ -181,27 +190,20 @@ export function collegaInformazioni(scrivi, gestisciErrore) {
     return li;
   }
 
-  async function carica(numero = 1) {
-    const versione = ++progressivo;
-    const parametri = new URLSearchParams(new FormData(form));
-    parametri.set("pagina", numero);
-    try {
-      const dati = await richiesta(API + "/richieste-informazioni?" + parametri);
-      if (versione !== progressivo) return;
-      pagina = numero;
+  const paginazione = collegaPaginazione(el("pagine-informazioni"), {
+    leggi(pagina, filtriApplicati) {
+      const parametri = new URLSearchParams(filtriApplicati);
+      parametri.set("pagina", pagina);
+      return richiesta(API + "/richieste-informazioni?" + parametri);
+    },
+    mostra(dati) {
       el("lista-informazioni").replaceChildren(...dati.elementi.map(voce));
-      pagine.hidden = pagina === 1 && !dati.ha_altre;
-      pagine.querySelector(".numero-pagina").textContent = "Pagina " + pagina;
-      pagine.querySelector(".indietro").disabled = pagina <= 1;
-      pagine.querySelector(".avanti").disabled = !dati.ha_altre;
       mostraEsito(esito, dati.elementi.length ? "" : "Nessuna richiesta per i filtri selezionati.");
-    } catch (errore) {
-      if (versione === progressivo) gestisciErrore(errore, esito);
-    }
-  }
+    },
+    errore: (errore) => gestisciErrore(errore, esito),
+  });
 
+  const carica = () => paginazione.carica(new FormData(form));
   form.addEventListener("submit", (evento) => { evento.preventDefault(); carica(); });
-  pagine.querySelector(".indietro").addEventListener("click", () => carica(pagina - 1));
-  pagine.querySelector(".avanti").addEventListener("click", () => carica(pagina + 1));
   return carica;
 }

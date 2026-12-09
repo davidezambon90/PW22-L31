@@ -1,3 +1,4 @@
+import { collegaPaginazione } from "./paginazione.js";
 import { formatoData, mostraEsito, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -46,37 +47,32 @@ function voceFeedback(risposta) {
 export function collegaFeedback(gestisciErrore) {
   const filtri = el("filtri-feedback");
   const esito = el("stato-feedback-admin");
-  const navigazione = el("pagine-feedback");
-  const indietro = navigazione.querySelector(".indietro");
-  const avanti = navigazione.querySelector(".avanti");
-  let pagina = 1;
-  let progressivo = 0;
-  let parametri = new URLSearchParams(new FormData(filtri));
-
-  async function carica(paginaRichiesta = 1) {
-    const versione = ++progressivo;
-    parametri.set("pagina", paginaRichiesta);
-    parametri.set("solo_note", el("feedback-solo-note").checked ? "1" : "");
-    mostraEsito(esito, "Caricamento…");
-    try {
-      const risultato = await richiesta("/api/admin/feedback?" + parametri);
-      if (versione !== progressivo) return;
+  let filtriApplicati = new URLSearchParams(new FormData(filtri));
+  const paginazione = collegaPaginazione(el("pagine-feedback"), {
+    metadati: (dati) => dati.elenco,
+    leggi(pagina, filtriCorrenti) {
+      const parametri = new URLSearchParams(filtriCorrenti);
+      parametri.set("pagina", pagina);
+      mostraEsito(esito, "Caricamento…");
+      return richiesta("/api/admin/feedback?" + parametri);
+    },
+    mostra(risultato) {
       mostraIndicatori(risultato);
-      const { elementi, ha_altre } = risultato.elenco;
-      pagina = risultato.elenco.pagina;
+      const { elementi } = risultato.elenco;
       el("elenco-feedback").replaceChildren(...elementi.map(voceFeedback));
       el("elenco-feedback-vuoto").hidden = elementi.length > 0;
-      navigazione.hidden = pagina === 1 && !ha_altre;
-      navigazione.querySelector(".numero-pagina").textContent = "Pagina " + pagina;
-      indietro.disabled = pagina === 1;
-      avanti.disabled = !ha_altre;
       el("dati-feedback-admin").hidden = false;
       mostraEsito(esito, "");
-    } catch (errore) {
-      if (versione !== progressivo) return;
+    },
+    errore(errore) {
       el("dati-feedback-admin").hidden = true;
       gestisciErrore(errore, esito);
-    }
+    },
+  });
+  function carica() {
+    const parametri = new URLSearchParams(filtriApplicati);
+    parametri.set("solo_note", el("feedback-solo-note").checked ? "1" : "");
+    return paginazione.carica(parametri);
   }
 
   filtri.elements.periodo.addEventListener("change", () => {
@@ -89,11 +85,9 @@ export function collegaFeedback(gestisciErrore) {
   });
   filtri.addEventListener("submit", (evento) => {
     evento.preventDefault();
-    parametri = new URLSearchParams(new FormData(filtri));
+    filtriApplicati = new URLSearchParams(new FormData(filtri));
     carica();
   });
   el("feedback-solo-note").addEventListener("change", () => carica());
-  indietro.addEventListener("click", () => carica(pagina - 1));
-  avanti.addEventListener("click", () => carica(pagina + 1));
   return carica;
 }
