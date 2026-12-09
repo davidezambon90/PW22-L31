@@ -1,7 +1,7 @@
 import { collegaPaginazione } from "./paginazione.js";
 import { collegaCalendario } from "./calendario.js";
 import { collegaCarosello } from "./carosello.js";
-import { creaScheda, dataLeggibile, disponibilita, ora } from "./schede-catalogo.js";
+import { aggiungiDisponibilita, creaScheda, dataLeggibile, disponibilita, indicaDisponibilita, ora } from "./schede-catalogo.js";
 import { euro, formatoData, mostraEsito, richiesta } from "./api.js";
 
 const el = (id) => document.getElementById(id);
@@ -322,7 +322,8 @@ function mostraFasciaFissata() {
   if (fissata) {
     const fascia = fasciaMostraFissata;
     el("mostra-abbinata-iniziale").textContent = "Secondo accesso · " + fascia.titolo
-      + " · " + formatoData.format(new Date(fascia.inizio_utc)) + " · " + disponibilita(fascia);
+      + " · " + formatoData.format(new Date(fascia.inizio_utc));
+    aggiungiDisponibilita(el("mostra-abbinata-iniziale"), fascia);
   }
 }
 
@@ -337,7 +338,7 @@ function aggiungiFascia(sessione, prescelta) {
   const orario = document.createElement("strong");
   orario.textContent = ora(sessione);
   const residui = document.createElement("span");
-  residui.textContent = disponibilita(sessione);
+  indicaDisponibilita(residui, sessione);
   radio.addEventListener("change", () => selezionaSessione(sessione));
   label.append(radio, orario, residui);
   el("fasce").append(label);
@@ -506,6 +507,7 @@ async function aggiornaFormula() {
   const sceltaPrima = String(fissataOggi || ultimoAbbinamento?.id || "");
   mostraDatiRiepilogo();
   mostra.replaceChildren(new Option("Seleziona una fascia", ""));
+  el("stato-fascia-mostra").replaceChildren();
   el("campo-mostra").hidden = !policy.combinata;
   mostraFasciaFissata();
   el("campo-audioguide").hidden = !policy.audioguide;
@@ -547,6 +549,14 @@ async function aggiornaFormula() {
 
 function selezionaMostra() {
   const selezionata = mostra.selectedOptions[0]?.accesso;
+  const stato = el("stato-fascia-mostra");
+  stato.replaceChildren();
+  // Le opzioni native mostrano il testo. La fascia selezionata può mostrare anche il badge.
+  if (selezionata && selezionata.disponibilita <= 5 && selezionata.id !== fasciaMostraFissata?.id) {
+    const badge = document.createElement("span");
+    indicaDisponibilita(badge, selezionata);
+    stato.append(badge);
+  }
   ultimoAbbinamento = selezionata;
   if (selezionata) {
     esperienzeScelte.set("mostra", selezionata.visita_id);

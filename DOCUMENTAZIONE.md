@@ -1186,3 +1186,18 @@ La testata riutilizza l’icona SVG dell’Area riservata in un pulsante circola
 - Chromium ha verificato la gestione di due risposte fuori ordine e il ritorno alla prima pagina quando l’ultima richiesta di informazioni filtrata è stata contrassegnata come gestita.
 - Chromium a 1536×864 e 390×844 ha verificato l’ordine della dashboard per amministratore e operatore, i filtri condivisi, tutti i controlli delle otto liste, l’assenza di overflow, la selezione della fascia e il pulsante Area riservata. Verificati anche Agenda per il ruolo guida e il collaudo di regressione del questionario pubblico. [Dashboard amministratore](docs/screenshot/dashboard.png) · [Dashboard operatore mobile](docs/screenshot/dashboard-operatore-mobile.png) · [Sessioni](docs/screenshot/paginazione-sessioni.png) · [Prenotazioni mobile](docs/screenshot/paginazione-prenotazioni-mobile.png) · [Ricerca pubblica](docs/screenshot/paginazione-pubblica.png) · [Fasce mobile](docs/screenshot/paginazione-fasce-mobile.png) · [Testata](docs/screenshot/homepage.png)
 - `verifica-dati` sul database temporaneo di collaudo ha riportato 0 incongruenze e 0 osservazioni legacy.
+
+## Stati di disponibilità nel sito pubblico
+
+Le schede del catalogo, la ricerca per giorno e le fasce orarie usano i posti disponibili restituiti dall’API. Il rendering è condiviso in `schede-catalogo.js`.
+
+| Posti | Indicazione |
+| --- | --- |
+| 0 | Badge rosso tenue **Esaurita** e pulsante **Posti esauriti** disabilitato sulla scheda. |
+| 1 | Badge ambra **Ultimo posto disponibile**. |
+| 2–5 | Badge ambra **Ultimi N posti**. |
+| Da 6 | Indicazione ordinaria dei posti disponibili. |
+
+Il menu nativo della mostra abbinata usa le stesse diciture nelle opzioni e mostra il badge sull’accesso selezionato con disponibilità limitata. Le fasce esaurite già escluse dal modulo restano fuori dalle opzioni. Il contrasto testo-sfondo misurato sui badge è **6,36:1** per il rosso e **7,37:1** per l’ambra.
+
+`python -m pytest -q` ha superato **194 test**. Chromium a **1536×864** e **390×844** ha verificato i valori 0, 1, 2, 5 e 6, il pulsante disabilitato nelle schede esaurite e il preventivo combinato con due posti residui. In un caso con un solo posto residuo, il preventivo resta bloccato perché la validazione considera anche il contatore disabilitato del biglietto mostra. Il comportamento è stato riprodotto anche con il frontend precedente. [Catalogo desktop](docs/screenshot/disponibilita-catalogo.png) · [Catalogo mobile](docs/screenshot/disponibilita-catalogo-mobile.png) · [Fasce orarie mobile](docs/screenshot/disponibilita-fasce-mobile.png) · [Mostra abbinata](docs/screenshot/disponibilita-abbinamento.png)

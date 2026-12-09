@@ -149,6 +149,13 @@ small { color: var(--attenuato); }
 .fascia { display: grid; grid-template-columns: auto 1fr; gap: .12rem .45rem; align-items: center; padding: .55rem .65rem; border: 1px solid var(--bordo); border-radius: .42rem; }
 .fascia:has(:checked) { background: var(--verde-tenue); border-color: var(--verde); }
 .fascia span { grid-column: 2; font-size: .76rem; color: var(--attenuato); }
+.stato-disponibilita {
+  display: inline-block; justify-self: start; max-width: 100%; padding: .12em .55em;
+  border-radius: .4rem; font-size: .85em; font-weight: 750;
+}
+.stato-disponibilita.stato-limitata { background: #faedce; color: #694500; }
+.stato-disponibilita.stato-esaurita { background: #f7e5e2; color: var(--errore); }
+#stato-fascia-mostra:empty { display: none; }
 .conferma { padding: .8rem; margin-top: .6rem; background: var(--verde-tenue); border-radius: .45rem; }
 .conferma input { flex: 1 1 11rem; }
 .conferma .nota { margin-top: .35rem; }

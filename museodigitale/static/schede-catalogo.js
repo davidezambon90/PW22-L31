@@ -24,8 +24,25 @@ export function ora(sessione) {
 }
 
 export function disponibilita(sessione) {
-  if (!sessione.disponibilita) return "Esaurita";
-  return sessione.disponibilita + (sessione.disponibilita === 1 ? " posto disponibile" : " posti disponibili");
+  const posti = sessione.disponibilita;
+  if (posti === 0) return "Esaurita";
+  if (posti === 1) return "Ultimo posto disponibile";
+  return posti <= 5 ? "Ultimi " + posti + " posti" : posti + " posti disponibili";
+}
+
+/** Applica lo stesso stato visivo alle schede e alle fasce del modulo. */
+export function indicaDisponibilita(elemento, sessione) {
+  const posti = sessione.disponibilita;
+  elemento.textContent = disponibilita(sessione);
+  if (posti <= 5) {
+    elemento.classList.add("stato-disponibilita", posti === 0 ? "stato-esaurita" : "stato-limitata");
+  }
+}
+
+export function aggiungiDisponibilita(contenitore, sessione) {
+  const stato = document.createElement("span");
+  indicaDisponibilita(stato, sessione);
+  contenitore.append(" · ", stato);
 }
 
 /** Costruisce la stessa card per le esperienze e per gli orari di un giorno. */
@@ -41,9 +58,11 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
   frammento.querySelector("h3").textContent = titolo;
   frammento.querySelector(".categoria-visita").textContent =
     etichetta + (periodo ? " · " + stati[periodo.stato] : perGiorno || mostra || categoria === etichetta ? "" : " · " + categoria);
-  frammento.querySelector(".descrizione").textContent = perGiorno
-    ? [ora(elemento), mostra ? "" : durata, disponibilita(elemento)].filter(Boolean).join(" · ")
+  const descrizione = frammento.querySelector(".descrizione");
+  descrizione.textContent = perGiorno
+    ? [ora(elemento), mostra ? "" : durata].filter(Boolean).join(" · ")
     : elemento.descrizione;
+  if (perGiorno) aggiungiDisponibilita(descrizione, elemento);
   if (!perGiorno) indicaPeriodo(frammento, periodo);
   if (periodo?.stato === "archivio") {
     frammento.querySelector(".azioni").remove();
@@ -62,11 +81,13 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
   if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata, mostra);
 
   const pulsante = frammento.querySelector(".scegli");
-  if (perGiorno) {
-    pulsante.textContent = "Prenota";
-    pulsante.disabled = !elemento.disponibilita;
+  const fascia = perGiorno ? elemento : elemento.prossima;
+  const esaurita = fascia?.disponibilita === 0;
+  if (esaurita || perGiorno) {
+    pulsante.textContent = esaurita ? "Posti esauriti" : "Prenota";
+    pulsante.disabled = esaurita;
   }
-  pulsante.setAttribute("aria-label", (perGiorno ? "Prenota " : "Scopri gli orari per ") + titolo);
+  pulsante.setAttribute("aria-label", (esaurita ? "Posti esauriti per " : perGiorno ? "Prenota " : "Scopri gli orari per ") + titolo);
   pulsante.addEventListener("click", () => prenota(elemento, perGiorno ? elemento : null));
   if (inEvidenza) presentaInEvidenza(scheda, periodo);
   return frammento;
@@ -87,7 +108,8 @@ function indicaProssimaFascia(scheda, prossima, dataSelezionata, mostra) {
   if (prossima) {
     const prefisso = dataSelezionata ? "Fascia del giorno · " : prossima.disponibilita ? "Prossima disponibilità · " : "Prossima fascia · ";
     const data = (mostra ? fasciaBreve : formatoData).format(new Date(prossima.inizio_utc));
-    nota.textContent = prefisso + data + " · " + disponibilita(prossima);
+    nota.textContent = prefisso + data;
+    aggiungiDisponibilita(nota, prossima);
   } else {
     nota.textContent = dataSelezionata ? "Nessuna fascia per il giorno selezionato." : "Nessuna fascia futura in programma.";
   }
