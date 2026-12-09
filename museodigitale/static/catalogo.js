@@ -228,7 +228,6 @@ async function caricaEsperienzePrenotabili(preferita, dataPreferita = giorno.val
   sessioneScelta = null;
   mostraDatiPrenotazione(false);
   el("scelta-sessione").hidden = el("campo-mostra").hidden = true;
-  paginazioneFasce.nascondi();
   el("fasce").replaceChildren();
   mostra.replaceChildren();
   esperienza.disabled = true;
@@ -280,7 +279,6 @@ async function impostaEsperienza(dataPreferita = giorno.value || dataPrenotazion
   giorno.value = "";
   aggiornaCalendario([]);
   el("scelta-sessione").hidden = el("campo-mostra").hidden = true;
-  paginazioneFasce.nascondi();
   el("fasce").replaceChildren();
   mostra.replaceChildren();
   mostraDatiPrenotazione(false);
@@ -346,43 +344,11 @@ function aggiungiFascia(sessione, prescelta) {
   return radio.checked;
 }
 
-const paginazioneFasce = collegaPaginazione(el("altre-sessioni"), {
-  async leggi(pagina, { indirizzo, parametri, prescelta }, { attiva, iniziale }) {
-    const leggiPagina = (numero) => {
-      const query = new URLSearchParams(parametri);
-      query.set("pagina", numero);
-      return richiesta(indirizzo + query);
-    };
-    const prima = await leggiPagina(pagina);
-    if (!iniziale || !prescelta) return prima;
-    // Un accesso scelto dal catalogo può trovarsi oltre la prima pagina.
-    let dati = prima;
-    while (attiva()) {
-      if (dati.elementi.some((accesso) => accesso.id === prescelta)) return dati;
-      if (!dati.ha_altre) break;
-      dati = await leggiPagina(dati.pagina + 1);
-    }
-    return prima;
-  },
-  mostra(dati, { prescelta }) {
-    el("fasce").replaceChildren();
-    let scelta;
-    const selezionata = sessioneScelta?.id ?? prescelta;
-    for (const accesso of dati.elementi) if (aggiungiFascia(accesso, selezionata)) scelta = accesso;
-    el("scelta-sessione").hidden = !dati.elementi.length;
-    mostraEsito(el("stato-sessioni"), dati.elementi.length ? "" :
-      "Nessuna fascia compatibile con posti liberi. Scegli un altro giorno o un’altra formula.");
-    if (scelta && !sessioneScelta) selezionaSessione(scelta);
-  },
-  errore: (errore) => mostraEsito(el("stato-sessioni"), messaggio(errore), true),
-});
-
-function caricaFasce(prescelta) {
-  ++versioneFasce;
+async function caricaFasce(prescelta) {
+  const versione = ++versioneFasce;
   sessioneScelta = null;
   el("fasce").replaceChildren();
   el("scelta-sessione").hidden = el("campo-mostra").hidden = true;
-  paginazioneFasce.nascondi();
   mostra.replaceChildren();
   mostraDatiPrenotazione(false);
   azzeraPreventivo();
@@ -398,7 +364,27 @@ function caricaFasce(prescelta) {
   const parametri = parametriDisponibilita();
   parametri.set("data", giorno.value);
   const indirizzo = "/api/esperienze/" + visitaScelta.id + "/sessioni?";
-  return paginazioneFasce.carica({ indirizzo, parametri, prescelta });
+  try {
+    const fasce = [];
+    let dati;
+    let pagina = 1;
+    // Raccoglie tutte le fasce prima di mostrare le scelte del giorno.
+    do {
+      parametri.set("pagina", pagina++);
+      dati = await richiesta(indirizzo + parametri);
+      if (versione !== versioneFasce) return;
+      fasce.push(...dati.elementi);
+    } while (dati.ha_altre);
+
+    let scelta;
+    for (const accesso of fasce) if (aggiungiFascia(accesso, prescelta)) scelta = accesso;
+    el("scelta-sessione").hidden = !fasce.length;
+    mostraEsito(el("stato-sessioni"), fasce.length ? "" :
+      "Nessuna fascia compatibile con posti liberi. Scegli un altro giorno o un’altra formula.");
+    if (scelta) selezionaSessione(scelta);
+  } catch (errore) {
+    if (versione === versioneFasce) mostraEsito(el("stato-sessioni"), messaggio(errore), true);
+  }
 }
 
 function selezionaSessione(sessione) {

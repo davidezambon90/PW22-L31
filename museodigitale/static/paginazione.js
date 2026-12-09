@@ -3,7 +3,8 @@ export function collegaPaginazione(nodo, { leggi, mostra, errore, metadati = (da
   const riepilogo = nodo.querySelector(".riepilogo-paginazione");
   const conteggio = nodo.querySelector(".conteggio-pagina");
   const numero = nodo.querySelector(".numero-pagina");
-  const pulsanti = [...nodo.querySelectorAll("[data-destinazione]")];
+  const azioni = nodo.querySelector(".azioni");
+  const pulsanti = [...azioni.querySelectorAll("[data-destinazione]")];
   const formatta = new Intl.NumberFormat("it-IT");
   let versione = 0;
   let pagina = 1;
@@ -26,10 +27,10 @@ export function collegaPaginazione(nodo, { leggi, mostra, errore, metadati = (da
     const attiva = () => corrente === versione;
     abilita(true);
     try {
-      let dati = await leggi(destinazione, contesto, { attiva, iniziale });
+      let dati = await leggi(destinazione, contesto, { iniziale });
       // Dopo una modifica, carica l'ultima pagina ancora disponibile.
       while (attiva() && metadati(dati).pagina > Math.max(1, metadati(dati).pagine)) {
-        dati = await leggi(Math.max(1, metadati(dati).pagine), contesto, { attiva });
+        dati = await leggi(Math.max(1, metadati(dati).pagine), contesto, {});
       }
       if (!attiva()) return;
       const meta = metadati(dati);
@@ -40,7 +41,9 @@ export function collegaPaginazione(nodo, { leggi, mostra, errore, metadati = (da
       conteggio.textContent = meta.totale
         ? `${nodo.dataset.nome} ${formatta.format(primo)}–${formatta.format(ultimo)} di ${formatta.format(meta.totale)}`
         : nodo.dataset.vuoto;
-      numero.textContent = `Pagina ${pagine ? formatta.format(pagina) : 0} di ${formatta.format(pagine)}`;
+      const navigabile = pagine > 1;
+      numero.hidden = azioni.hidden = !navigabile;
+      numero.textContent = navigabile ? `Pagina ${formatta.format(pagina)} di ${formatta.format(pagine)}` : "";
       mostra(dati, contesto);
       nodo.hidden = false;
       if (daPulsante) riepilogo.focus({ preventScroll: true });

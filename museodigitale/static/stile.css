@@ -509,7 +509,6 @@ summary { cursor: pointer; }
 #form-prenota .campo + .campo, #cambia-abbinamento { margin-top: .75rem; }
 #form-prenota :is(fieldset, #biglietti-prenota, #campo-audioguide) { margin-top: 1.15rem; }
 #form-prenota .fasce { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
-#form-prenota #altre-sessioni { margin-top: .6rem; }
 .calendario-prenota { max-width: 28rem; padding: .65rem .8rem .8rem; border: 1px solid var(--bordo); border-radius: .45rem; }
 .calendario-mese { display: flex; justify-content: space-between; align-items: center; margin-bottom: .35rem; }
 #mese-prenota { color: var(--verde-scuro); text-transform: capitalize; }
