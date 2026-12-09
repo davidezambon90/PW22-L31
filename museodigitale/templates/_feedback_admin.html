@@ -1,0 +1,94 @@
+{% from "_paginazione.html" import controlli %}
+<section id="vista-feedback" aria-labelledby="titolo-feedback-admin" hidden>
+  <div class="scheda pannello-admin pannello-filtri">
+    <h2 id="titolo-feedback-admin">Feedback dei visitatori</h2>
+    <p class="nota">Il periodo si riferisce alla conclusione dell’ultimo accesso della prenotazione, secondo l’orario di Roma.</p>
+    <form id="filtri-feedback" class="filtri-gestione">
+      <div class="campo"><label for="feedback-periodo">Periodo</label>
+        <select id="feedback-periodo" name="periodo">
+          <option value="7">Ultimi 7 giorni</option>
+          <option value="30" selected>Ultimi 30 giorni</option>
+          <option value="90">Ultimi 90 giorni</option>
+          <option value="personalizzato">Intervallo personalizzato</option>
+        </select>
+      </div>
+      <div class="campo" hidden><label for="feedback-da">Dal giorno</label><input id="feedback-da" name="da" type="date" disabled required></div>
+      <div class="campo" hidden><label for="feedback-a">Al giorno</label><input id="feedback-a" name="a" type="date" disabled required></div>
+      <div class="campo"><label for="feedback-formula">Formula</label>
+        <select id="feedback-formula" name="formula">
+          <option value="">Tutte</option>
+          {% for codice, nome in formule_feedback.items() %}<option value="{{ codice }}">{{ nome }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="campo"><label for="feedback-esperienza">Esperienza</label>
+        <select id="feedback-esperienza" name="esperienza"><option value="">Tutte</option></select>
+      </div>
+      <div class="campo"><label for="feedback-punteggio">Soddisfazione complessiva</label>
+        <select id="feedback-punteggio" name="punteggio">
+          <option value="">Tutti i punteggi</option>
+          {% for voto in range(5, 0, -1) %}<option value="{{ voto }}">{{ voto }} / 5</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="bordo">Applica filtri</button>
+    </form>
+    <p id="stato-feedback-admin" class="esito" role="status" hidden></p>
+  </div>
+
+  <div id="dati-feedback-admin" hidden>
+    <dl class="indicatori indicatori-feedback" aria-label="Indicatori di soddisfazione">
+      <div class="scheda"><dt>Feedback ricevuti</dt><dd id="stat-feedback-ricevuti">—</dd></div>
+      <div class="scheda"><dt>Soddisfazione complessiva</dt><dd id="stat-feedback-media">—</dd></div>
+      <div class="scheda"><dt>Valutazioni positive (4–5)</dt><dd id="stat-feedback-positive">—</dd></div>
+      <div class="scheda"><dt>Tasso di risposta</dt><dd id="stat-feedback-risposta">—</dd></div>
+    </dl>
+    <p id="coorte-feedback" class="nota"></p>
+    <p class="nota">Il tasso di risposta considera tutte le prenotazioni idonee per periodo, formula ed esperienza, a prescindere dal punteggio.</p>
+
+    <div class="feedback-grafici">
+      <section class="scheda pannello-admin" aria-labelledby="titolo-medie-feedback">
+        <h3 id="titolo-medie-feedback">Media per domanda</h3>
+        <ul class="grafico-feedback" id="medie-feedback">
+          {% for campo, domanda in domande_feedback.items() %}
+          <li data-campo="{{ campo }}">
+            <span>{{ domanda }}</span><meter min="0" max="5" aria-label="{{ domanda }}" hidden></meter><strong>—</strong>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+      <section class="scheda pannello-admin" aria-labelledby="titolo-distribuzione-feedback">
+        <h3 id="titolo-distribuzione-feedback">Distribuzione delle valutazioni</h3>
+        <ul class="grafico-feedback" id="distribuzione-feedback">
+          {% for voto in range(5, 0, -1) %}
+          <li data-voto="{{ voto }}">
+            <span>{{ voto }} / 5</span><meter aria-label="Risposte con punteggio {{ voto }} su 5"></meter><strong>0</strong>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+    </div>
+
+    <section class="scheda pannello-admin" aria-labelledby="titolo-osservazioni-feedback">
+      <h3 id="titolo-osservazioni-feedback">Suggerimenti ricevuti</h3>
+      <label class="solo-note-feedback"><input id="feedback-solo-note" type="checkbox" name="solo_note" value="1" form="filtri-feedback"> Solo feedback con osservazioni</label>
+      <p class="nota" id="elenco-feedback-vuoto" hidden>Nessun feedback per i filtri selezionati.</p>
+      <ul class="lista-gestione lista-feedback" id="elenco-feedback"></ul>
+      {{ controlli("pagine-feedback", "Feedback", "Nessun feedback") }}
+    </section>
+  </div>
+
+  <template id="modello-riga-feedback">
+    <li>
+      <h4 data-titolo></h4>
+      <p class="nota" data-meta></p>
+      <p data-note></p>
+      <details>
+        <summary>Dettaglio delle otto valutazioni</summary>
+        <dl class="dettaglio-feedback">
+          {% for campo, domanda in domande_feedback.items() %}
+          <dt>{{ domanda }}</dt><dd data-punteggio="{{ campo }}"></dd>
+          {% endfor %}
+        </dl>
+      </details>
+    </li>
+  </template>
+</section>

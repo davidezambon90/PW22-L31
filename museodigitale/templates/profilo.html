@@ -1,0 +1,21 @@
+{% extends "_area_account.html" %}
+{% block titolo %}Profilo · Museo Atlante{% endblock %}
+{% block contenuto %}
+<div class="contenitore admin">
+  <header class="titolo-admin">
+    <h1>Profilo</h1>
+    <p>{{ utente.nome_visualizzato }} · {{ ruoli[utente.ruolo] }}</p>
+    <a href="{{ destinazione }}">Torna alla tua area</a>
+  </header>
+  <section class="scheda pannello-admin" aria-labelledby="titolo-password">
+    <h2 id="titolo-password">Cambia password</h2>
+    <form id="form-password" method="post">
+      <div class="campo"><label for="password-attuale">Password attuale</label><input id="password-attuale" name="password_attuale" type="password" autocomplete="current-password" maxlength="256" required></div>
+      <div class="campo"><label for="nuova-password">Nuova password</label><input id="nuova-password" name="nuova_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+      <div class="campo"><label for="conferma-password">Conferma nuova password</label><input id="conferma-password" name="conferma_password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></div>
+      <button type="submit" disabled>Cambia password</button>
+    </form>
+    <p id="stato-account" class="esito" role="status" hidden></p>
+  </section>
+</div>
+{% endblock %}

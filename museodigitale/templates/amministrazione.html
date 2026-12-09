@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% from "_paginazione.html" import controlli %}
+{% block titolo %}{{ "Amministrazione" if completo else "Area operativa" }} · Museo Atlante{% endblock %}
+{% block classe_pagina %}pagina-admin{% endblock %}
+{% block script %}
+  <script type="module" src="{{ url_for('static', filename='amministrazione.js') }}"></script>
+{% endblock %}
+{% block navigazione %}
+  {% include "_navigazione_account.html" %}
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block contenuto %}
+  <div class="contenitore admin">
+    <header class="titolo-admin">
+      <p class="soprattitolo"><span></span> {{ "Amministrazione" if completo else "Area operativa" }}</p>
+      <h1>Gestione visite</h1>
+      <p id="stato-admin" class="esito" role="status" hidden></p>
+    </header>
+    <nav class="nav-gestione" aria-label="Sezioni amministrative">
+      <button type="button" data-vista="panoramica" aria-pressed="true">Panoramica</button>
+      {% if completo %}<button type="button" data-vista="feedback" aria-pressed="false">Feedback</button>{% endif %}
+      <button type="button" data-vista="sessioni" aria-pressed="false">Sessioni</button>
+      <button type="button" data-vista="prenotazioni" aria-pressed="false">Prenotazioni</button>
+      <button type="button" data-vista="programmazioni" aria-pressed="false">Programmazione</button>
+      <button type="button" data-vista="esperienze" aria-pressed="false">Esperienze</button>
+      <button type="button" data-vista="guide" aria-pressed="false">Guide</button>
+      <button type="button" data-vista="mostre" aria-pressed="false">Mostre temporanee</button>
+      {% if completo %}<button type="button" data-vista="tariffe" aria-pressed="false">Tariffe</button>{% endif %}
+      <button type="button" data-vista="orari" aria-pressed="false">Orari del museo</button>
+      <button type="button" data-vista="informazioni" aria-pressed="false">Richieste informazioni</button>
+      {% if completo %}<button type="button" data-vista="utenti" aria-pressed="false">Utenti</button>{% endif %}
+    </nav>
+
+    <div class="contenuto-admin" id="contenuto-admin">
+
+    <section id="vista-panoramica" aria-labelledby="titolo-panoramica">
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-panoramica">Panoramica operativa</h2>
+        <form id="filtri-dashboard" class="filtri-gestione">
+          <div class="campo"><label for="panorama-periodo">Periodo delle sessioni</label>
+            <select id="panorama-periodo" name="periodo"><option value="oggi">Oggi</option><option value="7" selected>Prossimi 7 giorni</option><option value="30">Prossimi 30 giorni</option><option value="personalizzato">Intervallo personalizzato</option></select>
+          </div>
+          <div class="campo" hidden><label for="panorama-da">Dal giorno</label><input id="panorama-da" name="da" type="date"></div>
+          <div class="campo" hidden><label for="panorama-a">Al giorno</label><input id="panorama-a" name="a" type="date"></div>
+          <div class="campo"><label for="panorama-modalita">Tipologia</label>
+            <select id="panorama-modalita" name="modalita"><option value="">Tutte</option><option value="autonoma">Autonome</option><option value="guidata">Guidate</option><option value="mostra">Mostre</option></select>
+          </div>
+          <div class="campo"><label for="panorama-categoria">Categoria</label><select id="panorama-categoria" name="categoria"><option value="">Tutte</option></select></div>
+        </form>
+        <p id="stato-dashboard" class="esito" role="status"></p>
+      </div>
+      <dl id="dashboard" class="indicatori">
+        <div class="scheda"><dt>Sessioni programmate</dt><dd id="visite_future">—</dd></div>
+        <div class="scheda"><dt>Prenotazioni attive</dt><dd id="prenotazioni_attive">—</dd></div>
+        <div class="scheda"><dt>Partecipanti previsti</dt><dd id="posti_prenotati">—</dd></div>
+        <div class="scheda"><dt>Posti disponibili</dt><dd id="posti_disponibili">—</dd></div>
+        <div class="scheda"><dt>Posti totali</dt><dd id="posti_totali">—</dd></div>
+        <div class="scheda"><dt>Occupazione</dt><dd id="tasso_occupazione">—</dd></div>
+        {% if completo %}<div class="scheda"><dt>Importo previsto</dt><dd id="totale_previsto_cent">—</dd></div>
+        {% else %}<div class="scheda"><dt>Prenotazioni annullate</dt><dd id="prenotazioni_annullate">—</dd></div>{% endif %}
+        <div class="scheda"><dt>Audioguide richieste</dt><dd id="audioguide_totali">—</dd></div>
+      </dl>
+      <div class="scheda pannello-admin">
+        <h2>Prenotazioni per fascia oraria</h2>
+        <p id="stato-distribuzione" class="nota"></p>
+        <ul class="distribuzione-orari" id="distribuzione-orari"></ul>
+      </div>
+      <div class="scheda pannello-admin pannello-soddisfazione">
+        <h2>Soddisfazione dei visitatori</h2>
+        <div class="campo">
+          <label for="panorama-soddisfazione">Periodo delle visite concluse</label>
+          <select id="panorama-soddisfazione">
+            <option value="7">Ultimi 7 giorni</option>
+            <option value="30" selected>Ultimi 30 giorni</option>
+            <option value="90">Ultimi 90 giorni</option>
+            <option value="storico">Tutto lo storico</option>
+          </select>
+        </div>
+        <p id="stato-soddisfazione" class="esito" role="status" hidden></p>
+        <dl class="indicatori indicatori-feedback">
+          <div class="scheda"><dt>Soddisfazione complessiva</dt><dd id="soddisfazione_media">—</dd></div>
+          <div class="scheda"><dt>Feedback ricevuti</dt><dd id="feedback_ricevuti">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="vista-sessioni" aria-labelledby="titolo-sessioni" hidden>
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-sessioni">Calendario delle sessioni</h2>
+        <form id="filtri-sessioni" class="filtri-gestione">
+          <div class="campo"><label for="filtro-visita">Tipo di visita</label><select id="filtro-visita" name="visita_id"></select></div>
+          <div class="campo"><label for="filtro-periodo">Periodo</label>
+            <select id="filtro-periodo" name="periodo"><option value="future">Future</option><option value="passate">Passate</option><option value="tutte">Tutte</option></select>
+          </div>
+          <div class="campo"><label for="filtro-data">Data</label><input id="filtro-data" name="data" type="date"></div>
+          <div class="campo"><label for="filtro-modalita">Modalità</label>
+            <select id="filtro-modalita" name="modalita"><option value="">Tutte</option><option value="autonoma">Autonoma</option><option value="guidata">Guidata</option><option value="mostra">Mostra</option></select>
+          </div>
+          <div class="campo"><label for="filtro-guida">Guida assegnata</label><select id="filtro-guida" name="guida_id"><option value="">Tutte</option></select></div>
+          <div class="campo"><label for="filtro-stato">Disponibilità</label>
+            <select id="filtro-stato" name="stato">
+              <option value="">Tutte</option>
+              <option value="disponibile">Disponibili</option>
+              <option value="esaurita">Esaurite</option>
+            </select>
+          </div>
+          <button type="submit" class="bordo">Filtra</button>
+        </form>
+      </div>
+      <div class="gestione">
+        <div class="scheda">
+          <p id="stato-sessioni" class="esito" role="status"></p>
+          <ul id="lista-sessioni" class="lista-gestione"></ul>
+          {{ controlli("pagine-sessioni", "Sessioni", "Nessuna sessione") }}
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-sessione">Nuova sessione</h2>
+          <form id="form-sessione" method="post">
+            <div class="campo"><label for="sessione-visita">Tipo di visita</label><select id="sessione-visita" name="visita_id" required></select></div>
+            <div class="campo"><label for="sessione-inizio">Data e ora (Roma)</label><input id="sessione-inizio" name="inizio_locale" type="datetime-local" required></div>
+            <div class="campo"><label for="sessione-capienza">Capienza della sessione</label><input id="sessione-capienza" name="capienza" type="number" min="1" placeholder="Predefinita del tipo di visita"></div>
+            <div class="campo"><label for="sessione-durata">Durata (minuti)</label><input id="sessione-durata" name="durata_minuti" type="number" min="1" max="480"></div>
+            <div class="campo" id="campo-guida-sessione" hidden><label for="sessione-guida">Guida della sessione</label><select id="sessione-guida" name="guida_id"></select></div>
+            <div class="azioni"><button type="submit">Crea sessione</button><button type="button" id="ripristina-sessione" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-sessione" class="esito" role="status" hidden></p>
+        </div>
+      </div>
+      <section id="sezione-prenotazioni" class="scheda storico" aria-labelledby="titolo-prenotazioni" hidden>
+        <h2 id="titolo-prenotazioni" tabindex="-1">Prenotazioni</h2>
+        <p id="stato-prenotazioni" class="esito" role="status" hidden></p>
+        <div id="tabella-prenotazioni" hidden>
+          <table>
+            <thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Posti</th><th scope="col">Formula</th><th scope="col">Audioguide</th>{% if completo %}<th scope="col" id="colonna-importo">Importo previsto</th>{% endif %}<th scope="col">Stato</th></tr></thead>
+            <tbody id="prenotazioni"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section id="vista-esperienze" aria-labelledby="titolo-esperienze" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-esperienze">Tipi di visita</h2>
+          <p class="nota descrizione-gestione">Gestisci i percorsi della collezione e delle visite guidate.</p>
+          <p id="stato-esperienze" class="esito" role="status"></p>
+          <ul id="lista-esperienze" class="lista-gestione"></ul>
+          {{ controlli("pagine-esperienze", "Esperienze", "Nessuna esperienza") }}
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-esperienza">Nuovo tipo di visita</h2>
+          <form id="form-esperienza" method="post">
+            <div class="campo"><label for="modalita-esperienza">Modalità</label>
+              <select id="modalita-esperienza" name="modalita"><option value="guidata">Guidata</option><option value="autonoma">Autonoma</option></select>
+            </div>
+            <div class="campo"><label for="titolo">Titolo</label><input id="titolo" name="titolo" maxlength="120" required></div>
+            <div class="campo"><label for="descrizione">Descrizione</label><textarea id="descrizione" name="descrizione" rows="4" maxlength="2000" required></textarea></div>
+            <div class="campo"><label for="categoria">Categoria</label><input id="categoria" name="categoria" maxlength="60" required></div>
+            <div class="campi-affiancati">
+              <div class="campo"><label for="durata">Durata (minuti)</label><input id="durata" name="durata_minuti" type="number" min="1" value="60" required></div>
+              <div class="campo"><label for="capienza">Capienza predefinita</label><input id="capienza" name="capienza_predefinita" type="number" min="1" value="15" required></div>
+            </div>
+            <div class="azioni"><button type="submit">Crea tipo di visita</button><button type="button" id="ripristina-esperienza" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-esperienza" class="esito" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="vista-programmazioni" aria-labelledby="titolo-programmazioni" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-programmazioni">Programmazioni</h2>
+          <p class="nota">Modificare una regola lascia in calendario le sessioni già create. Usa Genera sessioni per aggiungere le nuove fasce.</p>
+          <p id="stato-programmazioni" class="esito" role="status"></p>
+          <ul id="lista-programmazioni" class="lista-gestione"></ul>
+          {{ controlli("pagine-programmazioni", "Programmazioni", "Nessuna programmazione") }}
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-regola">Nuova programmazione</h2>
+          <form id="form-regola" method="post">
+            <div class="campo"><label for="regola-visita">Tipo di visita</label><select id="regola-visita" name="visita_id" required></select></div>
+            <div class="campo"><label for="frequenza">Frequenza</label>
+              <select id="frequenza" name="frequenza"><option value="singola">Data singola</option><option value="settimanale">Settimanale</option><option value="mensile">Mensile</option></select>
+            </div>
+            <div class="campi-affiancati">
+              <div class="campo"><label for="data-iniziale">Data iniziale</label><input id="data-iniziale" name="data_iniziale" type="date" required></div>
+              <div class="campo" id="campo-data-finale" hidden><label for="data-finale">Data finale</label><input id="data-finale" name="data_finale" type="date"></div>
+            </div>
+            <fieldset id="campo-settimana" hidden>
+              <legend>Giorni della settimana</legend>
+              <div class="giorni">
+                {% for giorno in ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'] %}
+                  <label><input type="checkbox" name="giorni_settimana" value="{{ loop.index }}"> <span>{{ giorno }}</span></label>
+                {% endfor %}
+              </div>
+            </fieldset>
+            <div class="campo" id="campo-mese" hidden><label for="giorno-mese">Ripeti ogni mese il giorno</label>
+              <select id="giorno-mese" name="giorno_mese"><option value="">Scegli un giorno</option>{% for giorno in range(1, 32) %}<option value="{{ giorno }}">{{ giorno }}</option>{% endfor %}</select>
+              <small>Esempio: il giorno 15 di ogni mese alle 10:00 e alle 15:00, dal 1° gennaio al 30 giugno. I mesi senza il giorno scelto vengono saltati.</small></div>
+            <div class="campo"><label for="fasce-orarie">Fasce orarie (Roma)</label><input id="fasce-orarie" name="fasce_orarie" placeholder="10:00, 14:30, 16:00" aria-describedby="aiuto-fasce" required><small id="aiuto-fasce">Separa le fasce con una virgola.</small></div>
+            <div class="campo"><label for="regola-capienza">Capienza per sessione</label><input id="regola-capienza" name="capienza" type="number" min="1" placeholder="Predefinita del tipo di visita"></div>
+            <div class="campo"><label for="regola-durata">Durata delle sessioni (minuti)</label><input id="regola-durata" name="durata_minuti" type="number" min="1" max="480"></div>
+            <div class="campo" id="campo-guida-regola" hidden><label for="regola-guida">Guida della programmazione</label><select id="regola-guida" name="guida_id"></select></div>
+            <div class="azioni"><button type="button" class="bordo" id="anteprima-regola">Mostra anteprima</button><button type="submit" disabled>Programma e genera</button><button type="button" id="ripristina-regola" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-regola" class="esito" role="status" hidden></p>
+          <div id="risultato-anteprima" class="conferma" hidden>
+            <p id="frase-anteprima" class="nota"></p>
+            <p id="conteggi-anteprima" class="esito" role="status"></p>
+            <div id="contenuto-anteprima" tabindex="0" role="region" aria-label="Date e orari dell’anteprima">
+              <ul id="problemi-anteprima"></ul><ul id="date-anteprima"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="vista-prenotazioni" aria-labelledby="titolo-elenco-prenotazioni" hidden>
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-elenco-prenotazioni">Prenotazioni</h2>
+        <form id="filtri-prenotazioni" class="filtri-gestione">
+          <div class="campo"><label for="prenotazioni-ricerca">Nome o email del referente</label><input id="prenotazioni-ricerca" name="q" type="search" maxlength="254"></div>
+          <button type="button" id="azzera-ricerca-prenotazioni" class="bordo">Azzera ricerca</button>
+          <div class="campo"><label for="prenotazioni-da">Dal giorno</label><input id="prenotazioni-da" name="da" type="date"></div>
+          <div class="campo"><label for="prenotazioni-a">Al giorno</label><input id="prenotazioni-a" name="a" type="date"></div>
+          <div class="campo"><label for="prenotazioni-formula">Formula</label><select id="prenotazioni-formula" name="formula"><option value="">Tutte</option></select></div>
+          <div class="campo"><label for="prenotazioni-sessione">ID sessione</label><input id="prenotazioni-sessione" name="sessione_id" type="number" min="1"></div>
+          <div class="campo"><label for="prenotazioni-stato">Stato</label><select id="prenotazioni-stato" name="stato"><option value="">Tutti</option><option value="attiva">Attiva</option><option value="annullata">Annullata</option></select></div>
+          <button type="submit" class="bordo">Filtra prenotazioni</button>
+        </form>
+      </div>
+      <div class="scheda pannello-admin">
+        <p id="stato-elenco-prenotazioni" class="esito" role="status"></p>
+        <ul id="lista-prenotazioni" class="lista-gestione"></ul>
+        {{ controlli("pagine-prenotazioni", "Prenotazioni", "Nessuna prenotazione") }}
+      </div>
+      <div class="scheda pannello-admin storico">
+        <h2>Audioguide per giorno</h2>
+        <form id="form-audio-giorno" class="filtri-giorno">
+          <div class="campo"><label for="data-audio">Giorno di ritiro</label><input id="data-audio" name="data" type="date" required></div>
+          <button type="submit" class="bordo">Conta audioguide</button>
+        </form>
+        <p id="totale-audio-giorno" class="esito" role="status"></p>
+        <ul id="lista-audio-giorno" class="lista-gestione"></ul>
+      </div>
+    </section>
+
+    <section id="vista-guide" aria-labelledby="titolo-guide" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-guide">Guide</h2>
+          <p class="nota descrizione-gestione">{{ "Aggiorna i nominativi e la disponibilità delle guide." if completo else "Consulta i nominativi e la disponibilità delle guide." }}</p>
+          <p id="stato-guide" class="esito" role="status"></p>
+          <ul id="lista-guide" class="lista-gestione"></ul>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-guida"{% if not completo %} tabindex="-1"{% endif %}>{{ "Nuova guida" if completo else "Dettaglio guida" }}</h2>
+          {% if completo %}
+          <form id="form-guida" method="post">
+            <div class="campo"><label for="guida-nome">Nome e cognome</label><input id="guida-nome" name="nome" maxlength="120" required></div>
+            <div class="campo"><label for="guida-stato">Stato della guida</label><select id="guida-stato" name="attiva"><option value="true">Attiva</option><option value="false">Inattiva</option></select></div>
+            <div class="azioni"><button type="submit">Crea guida</button><button type="button" id="ripristina-guida" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-guida" class="esito" role="status"></p>
+          {% else %}
+          <p id="guida-invito" class="nota">Seleziona una guida per consultare i dettagli.</p>
+          <dl id="guida-dettaglio" class="dettaglio-guida" hidden>
+            <dt>Nome e cognome</dt><dd id="guida-nominativo"></dd>
+            <dt>Stato della guida</dt><dd id="guida-stato-lettura"></dd>
+          </dl>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+    <section id="vista-mostre" aria-labelledby="titolo-mostre-admin" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-mostre-admin">Mostre temporanee</h2>
+          <p class="nota descrizione-gestione">Gestisci le esposizioni e il calendario della sala temporanea.</p>
+          <p id="stato-mostre" class="esito" role="status"></p>
+          <ul id="lista-mostre" class="lista-gestione"></ul>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-mostra">Nuova mostra</h2>
+          <form id="form-mostra" method="post">
+            <div class="campo"><label for="mostra-titolo">Titolo mostra</label><input id="mostra-titolo" name="titolo" maxlength="120" required></div>
+            <div class="campo"><label for="mostra-descrizione">Descrizione mostra</label><textarea id="mostra-descrizione" name="descrizione" maxlength="2000" rows="3" required></textarea></div>
+            <div class="campi-affiancati">
+              <div class="campo"><label for="mostra-inizio">Apertura</label><input id="mostra-inizio" name="data_inizio" type="date" required></div>
+              <div class="campo"><label for="mostra-fine">Chiusura</label><input id="mostra-fine" name="data_fine" type="date" required></div>
+            </div>
+            <div class="campo"><label for="mostra-capienza">Capienza per fascia</label><input id="mostra-capienza" name="capienza_predefinita" type="number" min="1" value="20" required></div>
+            <div class="azioni"><button type="submit">Crea mostra</button><button type="button" id="ripristina-mostra" class="bordo" hidden>Annulla modifica</button></div>
+          </form>
+          <p id="esito-mostra" class="esito" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    {% if completo %}
+    <section id="vista-tariffe" aria-labelledby="titolo-tariffe" hidden>
+      <div class="gestione">
+        <div class="scheda">
+          <h2 id="titolo-tariffe">Tariffe</h2>
+          <p class="nota descrizione-gestione">Consulta i prezzi in uso. Le modifiche si applicano ai nuovi preventivi.</p>
+          <p id="stato-tariffe" class="esito" role="status" hidden></p>
+          <ul id="lista-tariffe" class="lista-gestione"></ul>
+          <template id="modello-tariffa">
+            <li>
+              <div><h3></h3><p></p></div>
+              <div class="azioni"><span class="importo-voce"></span><button type="button" class="bordo">Modifica</button></div>
+            </li>
+          </template>
+        </div>
+        <div class="scheda">
+          <h2 id="titolo-editor-tariffa" tabindex="-1">Modifica tariffa</h2>
+          <p id="descrizione-tariffa" class="nota descrizione-gestione">Scegli una voce dall’elenco.</p>
+          <form id="form-tariffa" hidden>
+            <div class="campo">
+              <label for="importo-tariffa">Importo in euro</label>
+              <input id="importo-tariffa" name="importo" type="number" min="0" step="0.01" required aria-describedby="istruzioni-importo">
+              <small id="istruzioni-importo">Puoi indicare fino a due decimali.</small>
+            </div>
+            <div class="azioni">
+              <button type="submit">Salva importo</button>
+              <button type="button" class="bordo" id="annulla-tariffa">Annulla</button>
+            </div>
+          </form>
+          <p id="esito-tariffa" class="esito" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section id="vista-orari" aria-labelledby="titolo-orari-admin" hidden>
+      <div class="scheda pannello-admin">
+        <h2 id="titolo-orari-admin">Orari del museo</h2>
+        <form id="form-orari" method="post">
+          <div id="settimana-orari">
+            {% for giorno in ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'] %}
+            <fieldset class="riga-orario" data-giorno="{{ loop.index }}"{% if not completo %} disabled{% endif %}>
+              <legend>{{ giorno }}</legend>
+              <label class="colonna-aperto"><input name="aperto" type="checkbox" aria-label="{{ giorno }} aperto"> Aperto</label>
+              <div class="campo"><label for="apre-{{ loop.index }}">Apertura</label><input name="apertura" type="time" id="apre-{{ loop.index }}"></div>
+              <div class="campo"><label for="chiude-{{ loop.index }}">Chiusura</label><input name="chiusura" type="time" id="chiude-{{ loop.index }}"></div>
+              <div class="campo"><label for="ultimo-{{ loop.index }}">Ultimo ingresso</label><input name="ultimo_ingresso" type="time" id="ultimo-{{ loop.index }}"></div>
+            </fieldset>
+            {% endfor %}
+          </div>
+          {% if completo %}<button type="submit" disabled>Salva orari</button>{% endif %}
+        </form>
+        <p id="esito-orari" class="esito" role="status"></p>
+      </div>
+      <div class="scheda pannello-admin storico" aria-labelledby="titolo-orari-avvisi">
+        <h2 id="titolo-orari-avvisi">Sessioni da verificare</h2>
+        <p id="stato-orari-avvisi" class="esito" role="status"></p>
+        <ul id="lista-orari-avvisi" class="lista-gestione"></ul>
+      </div>
+    </section>
+
+    <section id="vista-informazioni" aria-labelledby="titolo-informazioni-admin" hidden>
+      <div class="scheda pannello-admin pannello-filtri">
+        <h2 id="titolo-informazioni-admin">Richieste informazioni</h2>
+        <form class="filtri-gestione" id="filtri-informazioni">
+          <div class="campo"><label for="filtro-info-categoria">Categoria</label><select id="filtro-info-categoria" name="categoria">
+            <option value="">Tutte</option><option value="generali">Informazioni generali</option><option value="gruppi">Visite di gruppo</option>
+            <option value="privati">Eventi privati</option><option value="altro">Altre richieste</option>
+          </select></div>
+          <div class="campo"><label for="filtro-info-stato">Stato</label><select id="filtro-info-stato" name="stato">
+            <option value="">Tutti</option><option value="nuova">Nuova</option><option value="gestita">Gestita</option>
+          </select></div>
+          <button type="submit" class="bordo">Filtra richieste</button>
+        </form>
+      </div>
+      <div class="scheda pannello-admin">
+        <p class="esito" role="status" id="stato-elenco-informazioni"></p>
+        <ul class="lista-gestione" id="lista-informazioni"></ul>
+        {{ controlli("pagine-informazioni", "Richieste", "Nessuna richiesta") }}
+      </div>
+    </section>
+    {% if completo %}
+      {% include "_utenti.html" %}
+      {% include "_feedback_admin.html" %}
+    {% endif %}
+    <noscript>Attiva JavaScript per usare l’amministrazione.</noscript>
+    </div>
+  </div>
+{% endblock %}

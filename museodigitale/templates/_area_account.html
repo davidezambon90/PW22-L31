@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block classe_pagina %}pagina-admin{% endblock %}
+{% block script %}<script type="module" src="{{ url_for('static', filename='account.js') }}"></script>{% endblock %}
+{% block navigazione %}{% include "_navigazione_account.html" %}{% endblock %}
+{% block footer %}{% endblock %}

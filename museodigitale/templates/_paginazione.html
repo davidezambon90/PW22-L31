@@ -1,0 +1,14 @@
+{% macro controlli(id, nome, vuoto) %}
+<nav class="paginazione" id="{{ id }}" aria-label="Paginazione · {{ nome }}" data-nome="{{ nome }}" data-vuoto="{{ vuoto }}" hidden>
+  <div class="riepilogo-paginazione" role="status" tabindex="-1">
+    <strong class="conteggio-pagina"></strong>
+    <span class="numero-pagina"></span>
+  </div>
+  <div class="azioni">
+    <button type="button" class="bordo" data-destinazione="prima" aria-label="Prima pagina" disabled>« Prima pagina</button>
+    <button type="button" class="bordo indietro" data-destinazione="precedente" aria-label="Precedente" disabled>‹ Precedente</button>
+    <button type="button" class="bordo avanti" data-destinazione="successiva" aria-label="Successiva" disabled>Successiva ›</button>
+    <button type="button" class="bordo" data-destinazione="ultima" aria-label="Ultima pagina" disabled>Ultima pagina »</button>
+  </div>
+</nav>
+{% endmacro %}

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block titolo %}La tua opinione · Museo Atlante{% endblock %}
+{% block classe_pagina %}pagina-feedback{% endblock %}
+{% block script %}
+  <script type="module" src="{{ url_for('static', filename='feedback.js') }}"></script>
+{% endblock %}
+{% block navigazione %}
+  <a class="ritorno" href="{{ url_for('pagine.catalogo') }}">Torna al museo</a>
+{% endblock %}
+{% block contenuto %}
+  <div class="contenitore questionario">
+    <h1>La tua opinione</h1>
+    <p class="questionario-introduzione">Raccontaci come è andata la tua visita al Museo Atlante.</p>
+
+    <section class="scheda questionario-accesso" id="accesso-feedback" aria-labelledby="titolo-accesso-feedback">
+      <h2 id="titolo-accesso-feedback">Identifica la prenotazione</h2>
+      <p>Usa l’indirizzo email della prenotazione e il codice che hai ricevuto alla conferma. Puoi rispondere una volta, al termine della visita.</p>
+      <form method="post" id="form-verifica-feedback">
+        <div class="campo">
+          <label for="feedback-email">Email della prenotazione</label>
+          <input id="feedback-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        </div>
+        <div class="campo">
+          <label for="feedback-codice">Codice di prenotazione</label>
+          <input id="feedback-codice" name="codice" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="22" required>
+        </div>
+        <div class="azioni"><button type="submit">Verifica prenotazione</button></div>
+        <p id="esito-verifica-feedback" class="esito" role="status" hidden></p>
+      </form>
+    </section>
+
+    <section id="compilazione-feedback" aria-labelledby="titolo-compilazione-feedback" hidden>
+      <div class="scheda questionario-riepilogo">
+        <h2 id="titolo-compilazione-feedback" tabindex="-1">Questionario di soddisfazione</h2>
+        <p id="feedback-esperienze"></p>
+        <p id="feedback-visita" class="nota"></p>
+        <h3>Scala di valutazione</h3>
+        <ol class="questionario-scala">
+          {% for significato in scala %}<li>{{ significato }}</li>{% endfor %}
+        </ol>
+      </div>
+      <form method="post" id="form-invia-feedback">
+        {% for campo, domanda in domande.items() %}
+          <fieldset class="scheda domanda-feedback" id="{{ campo }}" aria-labelledby="titolo-{{ campo }}">
+            <legend id="titolo-{{ campo }}">{{ loop.index }}. {{ domanda }}</legend>
+            <div class="opzioni-feedback">
+              {% for significato in scala %}
+                <label title="{{ significato }}">
+                  <input type="radio" name="{{ campo }}" value="{{ loop.index }}" required
+                         aria-label="{{ loop.index }} — {{ significato }}">
+                  <span>{{ loop.index }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+        {% endfor %}
+        <div class="scheda campo">
+          <label for="feedback-note">9. Suggerimenti e osservazioni: come possiamo migliorare la tua esperienza?</label>
+          <p class="nota" id="aiuto-feedback-note">Facoltativo, massimo 1.000 caratteri. Evita dati personali o sensibili.</p>
+          <textarea id="feedback-note" name="note" rows="4" maxlength="1000" aria-describedby="aiuto-feedback-note"></textarea>
+        </div>
+        <p class="nota" id="avanzamento-feedback" role="status">0 di {{ domande|length }} domande completate</p>
+        <div class="azioni"><button type="submit">Invia feedback</button></div>
+        <p id="esito-invia-feedback" class="esito" role="status" hidden></p>
+      </form>
+    </section>
+
+    <section class="scheda questionario-accesso" id="conferma-feedback" aria-labelledby="titolo-conferma-feedback" hidden>
+      <h2 id="titolo-conferma-feedback" tabindex="-1">Grazie per la tua opinione</h2>
+      <p>Il tuo feedback è stato registrato. Ci aiuterà a migliorare le prossime visite.</p>
+      <div class="azioni"><a class="pulsante" href="{{ url_for('pagine.catalogo') }}">Torna al museo</a></div>
+    </section>
+    <noscript><p>Attiva JavaScript per compilare il questionario.</p></noscript>
+  </div>
+{% endblock %}

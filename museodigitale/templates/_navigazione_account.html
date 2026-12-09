@@ -1,0 +1,6 @@
+<div class="azioni">
+  <span class="nota identita-account">{{ utente.nome_visualizzato }} · {{ ruoli[utente.ruolo] }}</span>
+  <a class="ritorno" href="{{ url_for('pagine.profilo') }}">Profilo</a>
+  <a class="ritorno" href="{{ url_for('pagine.catalogo') }}">Sito pubblico <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+  <button type="button" class="bordo" id="esci" disabled>Esci</button>
+</div>

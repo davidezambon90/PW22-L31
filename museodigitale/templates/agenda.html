@@ -1,0 +1,31 @@
+{% extends "_area_account.html" %}
+{% block titolo %}Area guida · Museo Atlante{% endblock %}
+{% block contenuto %}
+<div class="contenitore admin">
+  <header class="titolo-admin">
+    <p class="soprattitolo"><span></span> Area guida</p>
+    <h1>I miei appuntamenti</h1>
+    <p>{{ utente.nome_visualizzato }}</p>
+  </header>
+  <div class="scheda pannello-admin pannello-filtri">
+    <form id="filtri-agenda">
+      <div class="campo"><label for="periodo-agenda">Periodo</label>
+        <select id="periodo-agenda" name="periodo">
+          <option value="oggi">Oggi</option>
+          <option value="7" selected>Prossimi 7 giorni</option>
+          <option value="30">Prossimi 30 giorni</option>
+          <option value="storico">Storico</option>
+        </select>
+      </div>
+    </form>
+  </div>
+  <dl class="indicatori">
+    <div class="scheda"><dt>Visite assegnate</dt><dd id="visite-agenda">—</dd></div>
+    <div class="scheda"><dt>Partecipanti previsti</dt><dd id="partecipanti-agenda">—</dd></div>
+  </dl>
+  <div class="scheda pannello-admin">
+    <ul class="lista-gestione" id="lista-agenda"></ul>
+  </div>
+  <p id="stato-account" class="esito" role="status" hidden></p>
+</div>
+{% endblock %}
