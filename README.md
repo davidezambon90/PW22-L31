@@ -181,7 +181,7 @@ Il ripristino riporta il database allo stato precedente al reset. La verifica pu
 
 Flask usa il proprio server di sviluppo per l’esecuzione locale. Il login amministrativo è privo di rate limiting. Un’eventuale pubblicazione su Internet richiederebbe un server adatto alla produzione, HTTPS e ulteriori protezioni per autenticazione ed esposizione del servizio.
 
-Un caso limite noto del preventivo con un solo posto residuo è descritto in [ARCHITETTURA.md](docs/ARCHITETTURA.md#limiti-noti-e-sviluppi-futuri). Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
+Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
 
 ## Test e materiale per la relazione
 

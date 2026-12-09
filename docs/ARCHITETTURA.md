@@ -530,9 +530,10 @@ Per il rilascio seguire il [README](../README.md). Il database non è versionato
 
 **Risultati dichiarati dal collaudo di sviluppo:** 194 test pytest superati a d75b31e; ultimo collaudo Chromium riportato a 1536×864 e 390×844, incluso caricamento di 16 fasce e stati zero/una/più pagine. Le verifiche Docker Linux e migrazioni sono documentate nelle milestone precedenti; Windows Desktop non è stato collaudato dal runner di sviluppo. L'ultimo dataset di feedback documentato (seed 42, data 9 dicembre 2026) ha 170 risposte su 567 ordini idonei, 29,98% di risposta e 3,85/5 di media, zero incongruenze dichiarate. Non sono dati di visitatori reali e non rappresentano necessariamente il volume locale attuale. Il consolidamento documentale non ha rieseguito i test né ispezionato il file SQLite dell'utente; gli screenshot possono provenire da collaudi differenti.
 
+Il preventivo valida i soli contatori abilitati per la formula corrente. Il collaudo Chromium ha verificato l’ultimo posto disponibile, dieci partecipanti, due biglietti Famiglia 2+2 e due interi, il rifiuto di undici partecipanti o di quantità superiori ai posti residui, e il passaggio tra tutte e cinque le formule.
+
 ### Limiti noti e sviluppi futuri
 
-- Il diario tecnico segnala un caso limite del preventivo con un solo posto residuo: la validazione frontend considera anche il contatore disabilitato del biglietto mostra. Il comportamento è documentato e il codice finale conserva quel controllo. Non equivale a un errore di integrità SQLite; richiede una correzione e un test browser dedicato prima di dichiarare quel caso risolto.
 - Server Flask di sviluppo, esposizione locale, assenza di rate limiting del login; per produzione occorrono server WSGI, HTTPS, ulteriori controlli di sicurezza, backup e monitoraggio.
 - SQLite con scritture serializzate è proporzionato a un prototipo; un database client-server (es. MySQL) è un'evoluzione da valutare e testare, non una sostituzione automatica.
 - Il prototipo non verifica la presenza effettiva, non invia email, non incassa pagamenti, non gestisce rimborsi né turni dettagliati del personale. Non conserva separatamente il consenso di accompagnamento e non storicizza i titoli delle esperienze.
