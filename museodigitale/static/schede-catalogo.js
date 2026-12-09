@@ -1,4 +1,4 @@
-import { euro, formatoData } from "./api.js";
+import { formatoData } from "./api.js";
 
 const dataItaliana = new Intl.DateTimeFormat("it-IT", {
   timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", year: "numeric",
@@ -46,7 +46,7 @@ export function aggiungiDisponibilita(contenitore, sessione) {
 }
 
 /** Costruisce la stessa card per le esperienze e per gli orari di un giorno. */
-export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, periodo, dataSelezionata, inEvidenza = false }) {
+export function creaScheda(elemento, { prenota, perGiorno = false, periodo, dataSelezionata, inEvidenza = false }) {
   const frammento = document.getElementById("modello-visita").content.cloneNode(true);
   const { modalita, titolo, categoria } = elemento;
   const mostra = modalita === "mostra";
@@ -68,16 +68,9 @@ export function creaScheda(elemento, { tariffe, prenota, perGiorno = false, peri
     frammento.querySelector(".azioni").remove();
     return frammento;
   }
-  function prezzo(voce) {
-    const quota = voce.quota_prenotazione_cent;
-    return euro(voce.prezzo_persona_cent) + (mostra ? " a persona" : " tariffa intera")
-      + (quota ? " + " + euro(quota) + " per prenotazione" : "");
-  }
-  frammento.querySelector(".durata-visita").textContent = perGiorno
-    ? tariffe.filter((voce) => elemento.formule_applicabili.includes(voce.id))
-      .map((voce) => voce.etichetta + " · " + prezzo(voce)).join(" · ")
-    : [mostra ? "" : durata, prezzo(tariffe[0]), modalita === "autonoma" ? "Audioguida facoltativa" : ""]
-      .filter(Boolean).join(" · ");
+  const durataScheda = frammento.querySelector(".durata-visita");
+  if (perGiorno || mostra) durataScheda.remove();
+  else durataScheda.textContent = durata;
   if (!perGiorno) indicaProssimaFascia(frammento, elemento.prossima, dataSelezionata, mostra);
 
   const pulsante = frammento.querySelector(".scegli");

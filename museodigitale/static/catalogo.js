@@ -88,7 +88,7 @@ function presentaMostre(mostre, esperienze) {
 
   function aggiungi(periodo, destinazione) {
     destinazione.append(creaScheda(esperienze.get(periodo.visita_id), {
-      tariffe: listinoModalita("mostra"), prenota: scegliVisita, periodo,
+      prenota: scegliVisita, periodo,
       inEvidenza: destinazione === principale, dataSelezionata: ricerca.get("data"),
     }));
   }
@@ -120,7 +120,7 @@ function presentaTab() {
     presentaMostre(risultati.mostre, new Map(elementi.map((voce) => [voce.id, voce])));
   } else {
     for (const elemento of elementi) elencoCatalogo.append(creaScheda(elemento, {
-      tariffe: listinoModalita(modalitaAttiva), prenota: scegliVisita, dataSelezionata: ricerca.get("data"),
+      prenota: scegliVisita, dataSelezionata: ricerca.get("data"),
     }));
   }
 
@@ -160,7 +160,7 @@ const paginazioneGiorno = collegaPaginazione(el("altre-del-giorno"), {
       mostraEsito(el("mostre-del-giorno"), inProgramma ? "Mostra in programma: " + inProgramma.titolo : "");
     }
     el("elenco-giorno").replaceChildren(...risultato.elementi.map((elemento) => creaScheda(elemento, {
-      tariffe: listinoModalita(elemento.modalita), prenota: scegliVisita, perGiorno: true,
+      prenota: scegliVisita, perGiorno: true,
     })));
     mostraEsito(el("stato-visite"), risultato.elementi.length ? "" : "Nessun orario per il giorno selezionato.");
   },

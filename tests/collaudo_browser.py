@@ -463,7 +463,7 @@ def _mostre_pubbliche(pagina, cartella=None):
     expect(scheda.locator(".descrizione")).not_to_be_empty()
     expect(scheda.locator(".periodo-mostra")).not_to_be_empty()
     expect(scheda.locator(".prossima-visita")).to_contain_text("Prossima disponibilità")
-    expect(scheda.locator(".durata-visita")).to_contain_text("a persona")
+    expect(scheda).not_to_contain_text(re.compile(r"€|tariffa intera|a persona"))
     expect(scheda.locator(".scegli")).to_have_text("Scopri gli orari")
     colore_mostra = scheda.evaluate("(el) => getComputedStyle(el).backgroundColor")
     assert colore_mostra != "rgba(0, 0, 0, 0)"
