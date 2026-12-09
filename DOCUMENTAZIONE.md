@@ -1043,3 +1043,101 @@ La suite completa contiene 155 test. I casi positivi coprono login, pianificazio
 Su una copia Docker del database di `0dad8c5`, il backup coincideva con il database precedente. La migrazione ha conservato l’account e tutti i dati museali, incluse 1.125 prenotazioni. La seconda esecuzione ha riconosciuto lo schema aggiornato e `verifica-dati` ha riportato 0 incongruenze e 0 osservazioni legacy. Un reset di prova separato ha conservato l’account guida e lo stesso profilo associato. Per la build nell’ambiente Cloud è stato necessario montare il certificato del proxy come segreto di build.
 
 Il collaudo RBAC in Chromium ha superato i viewport 1536×864 e 390×844 su Docker Compose. Il collaudo di regressione del sito pubblico e del gestionale amministrativo ha superato i sei viewport esistenti. [Utenti](docs/screenshot/utenti-admin.png) · [Dashboard amministratore](docs/screenshot/dashboard.png) · [Dashboard operatore](docs/screenshot/dashboard-operatore.png) · [Agenda guida](docs/screenshot/agenda-guida.png)
+
+## Soddisfazione dei visitatori e miglioramento del servizio
+
+### Processo e interfaccia
+
+Il ciclo gestionale collega pianificazione del calendario, prenotazione, erogazione delle visite e raccolta delle valutazioni. La direzione può confrontare i dati dei diversi periodi o delle diverse esperienze per individuare problemi ricorrenti. Per esempio, un punteggio basso sugli orari può motivare una revisione delle fasce di accesso. Lo stesso indicatore può poi essere osservato dopo la modifica del servizio.
+
+Nel sito pubblico, **La tua opinione** è raggiungibile dalla navigazione e dal footer. Il visitatore inserisce codice pubblico ed email della prenotazione. Il backend mostra i titoli, la formula e il giorno della visita dopo avere verificato che la prenotazione sia attiva, che tutte le attività siano concluse e che il questionario non sia già stato inviato. Per le formule combinate si attende il termine più tardo tra i due accessi. Ogni termine è calcolato dall’inizio della sessione più la durata registrata.
+
+Le otto domande fisse riguardano prenotazione online, informazioni ricevute, accoglienza, organizzazione, contenuti culturali, orari, rapporto qualità-prezzo e soddisfazione complessiva. La scala Likert usa i valori da 1 (molto insoddisfatto) a 5 (molto soddisfatto), con 3 come valore neutro. I gruppi radio HTML hanno etichette numeriche e testuali, supportano la tastiera e partono senza selezioni. Il modulo mostra il numero di risposte completate e accetta fino a 1.000 caratteri facoltativi per le osservazioni, con un invito a evitare dati personali o sensibili. Dopo l’invio si mostra una conferma.
+
+### Modello ER e migrazione
+
+```mermaid
+erDiagram
+    VISITE ||--o{ SESSIONI : programma
+    SESSIONI ||--o{ PRENOTAZIONI : accesso_principale
+    SESSIONI |o--o{ PRENOTAZIONI : mostra_abbinata
+    PRENOTAZIONI ||--o| FEEDBACK : riceve
+
+    PRENOTAZIONI {
+        int id PK
+        int sessione_id FK
+        int sessione_mostra_id FK
+        string formula
+    }
+    FEEDBACK {
+        int id PK
+        int prenotazione_id FK, UK
+        int punteggio_prenotazione
+        int punteggio_informazioni
+        int punteggio_accoglienza
+        int punteggio_organizzazione
+        int punteggio_contenuti
+        int punteggio_orari
+        int punteggio_qualita_prezzo
+        int punteggio_complessivo
+        text note
+        datetime creato_il
+    }
+```
+
+Il modello Code First in `modelli.py` aggiunge una sola tabella. I vincoli `CHECK` verificano il tipo intero e l’intervallo di ogni punteggio, oltre alla lunghezza della nota. La chiave esterna, obbligatoria e univoca, collega la risposta a un solo ordine. Formula, esperienze e sessioni sono ricavate tramite la prenotazione. Il timestamp è memorizzato in UTC.
+
+`init-db` comprende la tabella nelle nuove installazioni. Su un database RBAC precedente, `migrate-db` crea un backup SQLite e aggiunge la tabella in un’unica transazione, con verifica delle chiavi esterne. La seconda esecuzione riconosce lo schema aggiornato. Il comando conserva il volume Compose, gli account con gli hash, le associazioni account-guida, gli storici, gli orari e i prezzi. Le istruzioni PowerShell sono nel [README](README.md#aggiornamento-a-feedback-e-gestione-utenti).
+
+### API, validazione e invii concorrenti
+
+| API | Accesso e contratto |
+| --- | --- |
+| `POST /api/feedback/verifica` | Pubblico. Riceve `email` e `codice` nel corpo JSON. Restituisce `200` con `esperienze`, `formula` e `data_visita` (data locale ISO). |
+| `POST /api/feedback` | Pubblico. Riceve `email`, `codice`, gli otto campi `punteggio_*` del modello e l’eventuale `note`. Se valido, risponde `201` con `{"registrato": true}`. |
+| `GET /api/admin/feedback` | Amministratore. Risponde `200` con `indicatori`, `medie`, `distribuzione` ed `elenco` paginato (dieci righe). |
+| `GET /api/admin/dashboard` | Amministratore e operatore. Aggiunge `feedback_ricevuti` e `soddisfazione_media` riferiti alle visite concluse negli ultimi 30 giorni locali. |
+
+Le due API pubbliche usano la stessa identificazione per hash del codice ed email normalizzata dell’annullamento. I dati di verifica viaggiano nel corpo delle richieste. Le risposte usano `Cache-Control: no-store`. Un codice o un’email errati restituiscono lo stesso `404`. Una prenotazione annullata, un’attività in corso o futura e un invio duplicato restituiscono `409` con il motivo. Punteggi mancanti, non interi, fuori scala e osservazioni troppo lunghe restituiscono `400`. Gli errori conservano la struttura JSON `errore.codice` e `errore.messaggio`.
+
+La verifica preliminare serve a presentare il modulo. Al momento dell’invio il servizio ripete tutti i controlli sulla stessa connessione che esegue `BEGIN IMMEDIATE` e inserisce il record. La riserva di scrittura serializza i due tentativi concorrenti e il vincolo `UNIQUE` protegge il dato anche da altri percorsi di scrittura. Il JavaScript disabilita temporaneamente il pulsante di invio.
+
+### Indicatori, filtri e autorizzazioni
+
+La coorte comprende le prenotazioni attive con tutti gli accessi conclusi, filtrate per periodo, formula ed esperienza. La data è quella locale a Roma del termine dell’ultimo accesso. Gli intervalli di 7, 30 e 90 giorni includono oggi. La ricerca per esperienza può corrispondere a uno dei due accessi combinati, mantenendo una sola riga per prenotazione.
+
+| Indicatore | Calcolo |
+| --- | --- |
+| Feedback ricevuti | Conteggio delle risposte filtrate. |
+| Soddisfazione complessiva | Media dell’ottava domanda su 5. |
+| Valutazioni positive | Risposte con punteggio complessivo 4 o 5 divise per le risposte filtrate, moltiplicate per 100. |
+| Tasso di risposta | Prenotazioni idonee con feedback divise per tutte le prenotazioni idonee della stessa coorte, moltiplicate per 100. |
+| Medie e distribuzione | Media di ogni domanda e numero di risposte per ciascun punteggio complessivo. |
+
+Le medie e la percentuale positiva sono indisponibili quando mancano le risposte. Il tasso è indisponibile quando mancano le prenotazioni idonee. Il filtro del punteggio agisce su conteggio delle risposte, medie, distribuzione ed elenco. Il tasso resta riferito alla coorte di prenotazioni, perché il punteggio esiste soltanto per chi ha già risposto. Il filtro **Solo feedback con osservazioni** agisce esclusivamente sull’elenco. Le statistiche della Panoramica usano il proprio periodo di 30 giorni, indipendente dai filtri delle sessioni future.
+
+`GET /api/admin/feedback` accetta `periodo` (`7`, `30` predefinito, `90` o `personalizzato` con `da` e `a` come date inclusive), `formula`, `esperienza` (ID del tipo di visita), `punteggio` (1–5), `solo_note=1` e `pagina`. L’elenco ordina le risposte dalla compilazione più recente. Ogni voce espone date, titoli, formula, otto punteggi e l’eventuale nota. I valori testuali sono inseriti nell’interfaccia come testo.
+
+| Funzionalità feedback | Amministratore | Operatore | Guida |
+| --- | --- | --- | --- |
+| Media complessiva e conteggio in Panoramica | Sì | Sì | No |
+| Scheda Feedback, altri indicatori e grafici | Sì | No | No |
+| Dettaglio delle domande, incluso rapporto qualità-prezzo | Sì | No | No |
+| Osservazioni | Sì | No | No |
+
+Il backend applica la matrice RBAC alla richiesta API. Il registro del questionario non include nome, email, codice o importi. Le risposte dell’operatore contengono esclusivamente i due aggregati del questionario.
+
+### Dataset e limiti
+
+Il comando `reset-demo` campiona circa il 30% delle prenotazioni idonee con un generatore casuale dedicato. Le risposte includono tutte le valutazioni, con prevalenza di 4 e 5 e osservazioni originali facoltative. I timestamp sono compresi tra il termine dell’ultimo accesso e la mezzanotte locale della data di riferimento. Data e seed riproducono il campione lasciando invariato il flusso casuale del calendario e delle prenotazioni. Le chiavi pubbliche di prenotazione continuano a essere generate con casualità sicura. I feedback partecipano alla firma del dataset, sono cancellati prima degli ordini e sono rigenerati nella stessa transazione con backup e rollback.
+
+`verifica-dati` controlla chiavi esterne, risposte multiple, intervalli dei punteggi, lunghezza delle note, stato della prenotazione e sequenza temporale rispetto agli accessi. Il reset controlla anche il limite superiore con l’istante di riferimento dello scenario, che può essere impostato a una data diversa da quella reale.
+
+Le statistiche riguardano le prenotazioni, anche quando ciascuna copre più partecipanti. Il prototipo verifica l’idoneità temporale senza accertare la presenza fisica. Le statistiche demo derivano da dati sintetici. Le osservazioni sono valutate dal personale senza analisi automatica del sentiment.
+
+### Verifiche eseguite
+
+- `python -m pytest -q`: 189 test superati, inclusi i 155 casi precedenti. Le nuove prove coprono identificazione, idoneità, otto risposte, limiti delle note, transazioni concorrenti, vincoli SQLite, filtri, conteggi, paginazione, permessi, migrazione, integrità e riproducibilità.
+- Chromium a 1536×1050 e 390×844: accesso da homepage, selezione tramite tastiera o touch, invio, rifiuto del duplicato, grafici, filtri, osservazioni e accessi per ruolo. [Identificazione](docs/screenshot/feedback-identificazione.png) · [Questionario](docs/screenshot/feedback-questionario.png) · [Conferma](docs/screenshot/feedback-conferma.png) · [Dashboard](docs/screenshot/feedback-dashboard.png) · [Osservazioni](docs/screenshot/feedback-osservazioni.png) · [Mobile](docs/screenshot/feedback-mobile.png)
+- Docker Compose su volume temporaneo: inizializzazione da zero e aggiornamento dal database di `90bef1f` con backup confrontato riga per riga. Verificati idempotenza, 1.125 prenotazioni preservate e conservazione di ruoli, password, collegamento account-guida e configurazione. Il secondo avvio ha riletto i feedback dal volume. Per la build nell’ambiente Cloud è stato necessario montare il certificato del proxy come segreto di build.
+- Reset con seed 42 e riferimento 9 dicembre 2026: 170 feedback per 567 prenotazioni idonee, 29,98% di risposta e 3,85/5 di soddisfazione media complessiva. Il controllo di integrità ha riportato 0 incongruenze e 0 osservazioni legacy.
