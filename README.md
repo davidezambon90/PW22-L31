@@ -1,4 +1,6 @@
-# PW22-L31 – MuseoDigitale
+# PW22-L31 – Museo Atlante (MuseoDigitale)
+
+**Versione finale del prototipo — riferimento applicativo `d75b31e`.** Per architettura, modello ER delle 12 tabelle, diagrammi, API, ruoli e collaudo consultare [ARCHITETTURA.md](docs/ARCHITETTURA.md). Il [diario tecnico](DOCUMENTAZIONE.md) conserva le milestone storiche.
 
 MuseoDigitale è il prototipo del Museo Atlante, istituzione immaginaria di Genova dedicata alla navigazione, alla cartografia e alla scienza del mare. Il sito pubblico distingue collezione permanente, visite guidate e mostre e permette di consultare gli appuntamenti per giorno, prenotare accessi combinati con tariffe miste e inviare richieste di informazioni. Il personale gestisce orari, programmazione, guide, mostre, tariffe e registro delle prenotazioni nell’area amministrativa.
 
@@ -6,11 +8,11 @@ Da **La tua opinione** i visitatori possono compilare un questionario privato do
 
 ## Windows 11 con Docker Desktop
 
-Apri PowerShell nella cartella del repository e aggiorna il branch di sviluppo.
+Apri PowerShell nella cartella del repository e aggiorna il branch principale della versione finale.
 
     git fetch origin
-    git switch develop/museodigitale
-    git pull --ff-only origin develop/museodigitale
+    git switch main
+    git pull --ff-only origin main
 
 Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file locale `.env` escluso da Git. Per generare una chiave in una prima installazione con PowerShell:
 
@@ -24,17 +26,18 @@ Avvia Docker Desktop. Mantieni la tua chiave `SECRET_KEY`, ad esempio in un file
 
     docker compose up --build -d
     docker compose exec app flask --app museodigitale crea-admin admin
-    docker compose exec app flask --app museodigitale seed-demo
+    docker compose exec -e MUSEO_AMBIENTE_DEMO=1 app flask --app museodigitale reset-demo --seed 42
+    docker compose exec app flask --app museodigitale verifica-dati
 
-`crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. `seed-demo` è facoltativo e va eseguito manualmente sull’istanza dimostrativa. Il catalogo nuovo parte vuoto.
+`crea-admin` si esegue una volta e chiede una password di almeno 12 caratteri. Il catalogo nuovo parte vuoto. Il reset è facoltativo, riservato a un database dimostrativo e richiede conferma esplicita; non eseguirlo su dati da conservare. `seed-demo` resta il caricamento dimostrativo precedente.
 
 ### Aggiornamento a feedback e gestione utenti
 
 Dalla stessa cartella Compose, con Docker Desktop avviato, conserva il volume `dati_museo` e la stessa `SECRET_KEY`.
 
 ```powershell
-git switch develop/museodigitale
-git pull --ff-only origin develop/museodigitale
+git switch main
+git pull --ff-only origin main
 docker compose stop app
 docker compose build app
 docker compose run --rm --no-deps app flask --app museodigitale migrate-db
@@ -46,7 +49,7 @@ Dopo `migrate-db`, verifica il messaggio di riuscita prima di avviare il contain
 
 ### Accesso e utenti dimostrativi
 
-Tutti i ruoli accedono da [Area riservata](http://localhost:8080/admin/login). L’amministratore gestisce gli account dalla scheda **Utenti**. L’operatore cura la pianificazione e consulta i dati operativi delle prenotazioni, le guide e gli orari. La guida vede **I miei appuntamenti** con visite e conteggi a lei assegnati. **Profilo** permette il cambio password.
+Tutti i ruoli accedono da [Area riservata](http://localhost:8080/admin/login). L’amministratore gestisce gli account dalla scheda **Utenti**. L’operatore cura la pianificazione, consulta i dati operativi delle prenotazioni, le guide e gli orari e gestisce le richieste di informazioni, senza accesso agli importi interni. La guida vede **I miei appuntamenti** con visite e conteggi a lei assegnati. **Profilo** permette il cambio password.
 
 Per creare `operatore-demo` e `guida-demo`, usa un database dimostrativo contenente almeno una guida attiva libera con appuntamenti futuri. Se mancano dati dimostrativi, caricali su un volume demo vuoto con `seed-demo` o usa la procedura esplicita di rigenerazione del dataset.
 
@@ -61,8 +64,8 @@ Il comando chiede due password con conferma tramite prompt protetto. Se uno dei 
 Esegui prima la migrazione della gestione utenti se il volume proviene da una versione precedente. Dalla stessa cartella Compose, con Docker Desktop avviato, mantieni il volume esistente e la stessa `SECRET_KEY`.
 
 ```powershell
-git switch develop/museodigitale
-git pull --ff-only origin develop/museodigitale
+git switch main
+git pull --ff-only origin main
 docker compose up -d --build
 docker compose exec app flask --app museodigitale verifica-dati
 ```
@@ -145,8 +148,8 @@ Il reset genera feedback sintetici per circa il 30% delle prenotazioni idonee al
 Apri Docker Desktop. Dalla stessa cartella usata per il progetto Compose, conserva il volume e la `SECRET_KEY` già configurati.
 
 ```powershell
-git switch develop/museodigitale
-git pull --ff-only origin develop/museodigitale
+git switch main
+git pull --ff-only origin main
 docker compose stop app
 docker compose build app
 docker compose run --rm --no-deps app flask --app museodigitale migrate-db
@@ -178,7 +181,7 @@ Il ripristino riporta il database allo stato precedente al reset. La verifica pu
 
 Flask usa il proprio server di sviluppo per l’esecuzione locale. Il login amministrativo è privo di rate limiting. Un’eventuale pubblicazione su Internet richiederebbe un server adatto alla produzione, HTTPS e ulteriori protezioni per autenticazione ed esposizione del servizio.
 
-Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
+Un caso limite noto del preventivo con un solo posto residuo è descritto in [ARCHITETTURA.md](docs/ARCHITETTURA.md#limiti-noti-e-sviluppi-futuri). Il questionario misura la soddisfazione per prenotazione. L’idoneità deriva dallo stato della prenotazione e dal termine degli accessi, senza verifica della presenza fisica. Le statistiche demo provengono da dati sintetici. Il personale legge e interpreta manualmente le osservazioni nel gestionale.
 
 ## Test e materiale per la relazione
 
