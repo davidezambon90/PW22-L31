@@ -91,6 +91,42 @@ def test_famiglia_e_gruppo_misto_con_nuovi_importi(admin_client, crea_visita):
     assert esito.json["posti"] == 7 and esito.json["totale_cent"] == 5600
 
 
+@pytest.mark.parametrize("descrizione_precedente", [
+    "Persone con disabilità e un accompagnatore avente diritto, membri ICOM",
+    "Bambini da 0 a 5 anni, persone con disabilità e un accompagnatore, membri ICOM",
+])
+def test_ingresso_gratuito_corrente_e_storico(app, admin_client, crea_visita, descrizione_precedente):
+    client, _ = admin_client
+    dati = {"sessione_id": crea_visita(capienza=3), "quantita_tariffe": {"gratuito": 1},
+            "nome": "Ada", "email": "ada@example.org"}
+    assert client.post("/api/prenotazioni", json=dati).status_code == 201
+    with app.app_context():
+        db.session.get(VoceListino, "gratuito").descrizione = descrizione_precedente
+        storico = db.session.scalar(select(Prenotazione)).righe_tariffarie[0]
+        storico.etichetta = "Gratuità"
+        db.session.get(VoceListino, "intero").prezzo_cent = 1450
+        db.session.commit()
+
+    for _ in range(2):
+        assert app.test_cli_runner().invoke(args=["init-db"]).exit_code == 0
+    elenco = client.get("/api/listino").json["categorie"]
+    gratuito = next(voce for voce in elenco if voce["id"] == "gratuito")
+    descrizione = "Persone con disabilità, un accompagnatore avente diritto e membri ICOM."
+    assert gratuito["etichetta"] == "Ingresso gratuito" and gratuito["requisiti"] == descrizione
+    assert gratuito["prezzo_cent"] == 0 and gratuito["unita"] == "persona"
+    voci_admin = {voce["codice"]: voce for voce in client.get(API).json}
+    assert voci_admin["gratuito"]["etichetta"] == "Ingresso gratuito"
+    assert voci_admin["gratuito"]["descrizione"] == descrizione
+    assert voci_admin["intero"]["prezzo_cent"] == 1450
+    for rotta, stato in (("/api/preventivo", 200), ("/api/prenotazioni", 201)):
+        esito = client.post(rotta, json=dati)
+        assert esito.status_code == stato and esito.json["totale_cent"] == 0
+        assert esito.json["dettaglio_tariffe"][0]["etichetta"] == "Ingresso gratuito"
+    with app.app_context():
+        storico = db.session.scalar(select(Prenotazione).order_by(Prenotazione.id)).righe_tariffarie[0]
+        assert storico.etichetta == "Gratuità" and storico.prezzo_unitario_cent == 0
+
+
 def test_migrazione_listino_rollback_e_idempotenza(app, crea_visita, client, monkeypatch):
     dati = {"sessione_id": crea_visita(), "nome": "Ada", "email": "ada@example.org", "posti": 1}
     assert client.post("/api/prenotazioni", json=dati).status_code == 201

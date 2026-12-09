@@ -16,10 +16,19 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
     const titoloNuovo = intestazioneEditor?.textContent;
     const invia = form?.querySelector('button[type="submit"]');
     const ripristina = el("ripristina-" + nome);
+    const dettaglio = nome === "guida" ? el("guida-dettaglio") : null;
     let id = null;
 
     function imposta(record) {
       id = record?.id ?? null;
+      if (dettaglio) {
+        // Il pannello dell'operatore presenta gli stessi dati senza campi modificabili.
+        dettaglio.hidden = !record;
+        el("guida-invito").hidden = Boolean(record);
+        el("guida-nominativo").textContent = record?.nome ?? "";
+        el("guida-stato-lettura").textContent = record ? statoGuida(record) : "";
+        return;
+      }
       form.reset();
       intestazioneEditor.textContent = record ? "Modifica " + nome : titoloNuovo;
       if (record) {
@@ -39,24 +48,30 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
         const dati = await richiesta(API + "/" + rotta);
         const lista = el("lista-" + rotta);
         lista.replaceChildren();
+        if (dettaglio && id !== null) imposta(dati.find((record) => record.id === id));
         for (const record of dati) {
           const voce = document.createElement("li");
           const testo = document.createElement("div");
           const intestazione = document.createElement("h3");
           intestazione.textContent = record[titolo];
           const dettagli = document.createElement("p");
-          dettagli.textContent = nome === "guida" ? (record.attiva ? "Attiva" : "Inattiva")
+          dettagli.textContent = nome === "guida" ? statoGuida(record)
             : record.data_inizio + " → " + record.data_fine + " · " + record.capienza_predefinita + " posti";
           testo.append(intestazione, dettagli);
-          const modifica = document.createElement("button");
-          modifica.type = "button";
-          modifica.className = "bordo";
-          modifica.textContent = "Modifica";
           voce.append(testo);
-          if (form) {
-            modifica.addEventListener("click", () => imposta(record));
-            voce.append(modifica);
+          const azione = document.createElement("button");
+          azione.type = "button";
+          azione.className = "bordo";
+          azione.textContent = form ? "Modifica" : "Dettagli";
+          if (dettaglio) {
+            azione.setAttribute("aria-label", "Dettagli di " + record.nome);
+            azione.setAttribute("aria-controls", dettaglio.id);
           }
+          azione.addEventListener("click", () => {
+            imposta(record);
+            if (dettaglio) portaAlCampo(intestazioneEditor);
+          });
+          voce.append(azione);
           lista.append(voce);
         }
         mostraEsito(stato, dati.length ? "" : "Nessun elemento registrato.");
@@ -90,6 +105,10 @@ export function collegaGestione({ scrivi, gestisciErrore, aggiornaGuide, aggiorn
   collegaAudioguide(gestisciErrore);
   const caricaPrenotazioni = collegaRegistro(gestisciErrore);
   return { caricaGuide: caricatori[0], caricaMostre: caricatori[1], caricaPrenotazioni };
+}
+
+function statoGuida(guida) {
+  return guida.attiva ? "Attiva" : "Inattiva";
 }
 
 function collegaRegistro(gestisciErrore) {

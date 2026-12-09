@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titolo %}Gestione visite · Museo Atlante{% endblock %}
+{% block titolo %}{{ "Amministrazione" if completo else "Area operativa" }} · Museo Atlante{% endblock %}
 {% block classe_pagina %}pagina-admin{% endblock %}
 {% block script %}
   <script type="module" src="{{ url_for('static', filename='amministrazione.js') }}"></script>
@@ -11,7 +11,7 @@
 {% block contenuto %}
   <div class="contenitore admin">
     <header class="titolo-admin">
-      <p class="soprattitolo"><span></span> Amministrazione</p>
+      <p class="soprattitolo"><span></span> {{ "Amministrazione" if completo else "Area operativa" }}</p>
       <h1>Gestione visite</h1>
       <p id="stato-admin" class="esito" role="status" hidden></p>
     </header>
@@ -248,24 +248,30 @@
     </section>
 
     <section id="vista-guide" aria-labelledby="titolo-guide" hidden>
-      <div{% if completo %} class="gestione"{% endif %}>
+      <div class="gestione">
         <div class="scheda">
           <h2 id="titolo-guide">Guide</h2>
           <p class="nota descrizione-gestione">{{ "Aggiorna i nominativi e la disponibilità delle guide." if completo else "Consulta i nominativi e la disponibilità delle guide." }}</p>
           <p id="stato-guide" class="esito" role="status"></p>
           <ul id="lista-guide" class="lista-gestione"></ul>
         </div>
-        {% if completo %}
         <div class="scheda">
-          <h2 id="titolo-editor-guida">Nuova guida</h2>
+          <h2 id="titolo-editor-guida"{% if not completo %} tabindex="-1"{% endif %}>{{ "Nuova guida" if completo else "Dettaglio guida" }}</h2>
+          {% if completo %}
           <form id="form-guida" method="post">
             <div class="campo"><label for="guida-nome">Nome e cognome</label><input id="guida-nome" name="nome" maxlength="120" required></div>
             <div class="campo"><label for="guida-stato">Stato della guida</label><select id="guida-stato" name="attiva"><option value="true">Attiva</option><option value="false">Inattiva</option></select></div>
             <div class="azioni"><button type="submit">Crea guida</button><button type="button" id="ripristina-guida" class="bordo" hidden>Annulla modifica</button></div>
           </form>
           <p id="esito-guida" class="esito" role="status"></p>
+          {% else %}
+          <p id="guida-invito" class="nota">Seleziona una guida per consultare i dettagli.</p>
+          <dl id="guida-dettaglio" class="dettaglio-guida" hidden>
+            <dt>Nome e cognome</dt><dd id="guida-nominativo"></dd>
+            <dt>Stato della guida</dt><dd id="guida-stato-lettura"></dd>
+          </dl>
+          {% endif %}
         </div>
-        {% endif %}
       </div>
     </section>
     <section id="vista-mostre" aria-labelledby="titolo-mostre-admin" hidden>

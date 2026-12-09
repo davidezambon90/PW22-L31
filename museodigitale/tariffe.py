@@ -14,13 +14,13 @@ CATEGORIE = {
     "studente": "Studente",
     "junior": "Junior",
     "bambini": "Bambini",
-    "gratuito": "Gratuità",
+    "gratuito": "Ingresso gratuito",
     "famiglia": "Famiglia 2+2",
 }
 FAMIGLIA = {"etichetta": CATEGORIE["famiglia"], "intero": 2, "junior": 2}
 PERSONE_PER_BIGLIETTO = {"famiglia": FAMIGLIA["intero"] + FAMIGLIA["junior"]}
 TARIFFE_GRATUITE = {"bambini", "gratuito"}
-REQUISITI_GRATUITA = "Persone con disabilità e un accompagnatore avente diritto, membri ICOM"
+REQUISITI_GRATUITA = "Persone con disabilità, un accompagnatore avente diritto e membri ICOM."
 SUPPLEMENTI = ("guida", "mostra_abbinata")
 PER_PRENOTAZIONE = {"guida"}
 SCONTO_STORICO = "sconto_pacchetto"
@@ -59,10 +59,13 @@ def inizializza_listino(connessione):
     # Ritira lo sconto dal listino corrente: le righe storiche sono indipendenti.
     connessione.execute(delete(VoceListino).where(VoceListino.codice == SCONTO_STORICO))
 
-    # Aggiorna solo la dicitura iniziale del vecchio listino. Le righe storiche restano intatte.
+    # Aggiorna solo le diciture iniziali dei vecchi listini. Le righe storiche restano intatte.
     connessione.execute(update(VoceListino).where(
         VoceListino.codice == "gratuito",
-        VoceListino.descrizione == "Bambini da 0 a 5 anni, persone con disabilità e un accompagnatore, membri ICOM",
+        VoceListino.descrizione.in_((
+            "Bambini da 0 a 5 anni, persone con disabilità e un accompagnatore, membri ICOM",
+            "Persone con disabilità e un accompagnatore avente diritto, membri ICOM",
+        )),
     ).values(descrizione=REQUISITI_GRATUITA))
     connessione.execute(update(VoceListino).where(
         VoceListino.codice == "famiglia",

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titolo %}Accesso amministrativo · Museo Atlante{% endblock %}
+{% block titolo %}Area riservata · Museo Atlante{% endblock %}
 {% block classe_pagina %}pagina-login{% endblock %}
 {% block script %}
   <script type="module" src="{{ url_for('static', filename='login.js') }}"></script>
@@ -14,7 +14,7 @@
       <p>Storie di viaggi,<br> scienza e scoperte</p>
     </div>
     <section class="accesso-corpo" aria-labelledby="titolo-login">
-      <h1 id="titolo-login">Accesso amministrativo</h1>
+      <h1 id="titolo-login">Area riservata</h1>
       <form id="form-login" method="post">
         <div class="campo">
           <label for="username">Username</label>
@@ -27,7 +27,7 @@
         <button type="submit" disabled>Accedi</button>
       </form>
       <p id="stato-login" class="esito" role="status" hidden></p>
-      <noscript>Attiva JavaScript per accedere all’amministrazione.</noscript>
+      <noscript>Attiva JavaScript per accedere all’area riservata.</noscript>
     </section>
   </div>
 {% endblock %}

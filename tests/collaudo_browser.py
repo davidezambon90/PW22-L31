@@ -329,7 +329,7 @@ def _prenota(pagina, admin, cartella):
     pagina.locator("#email-prenota").fill("collaudo@example.com")
     expect(pagina.locator("#totale-preventivo")).to_contain_text("81,00")
     expect(pagina.locator("#righe-preventivo")).to_contain_text("Famiglia 2+2")
-    expect(pagina.locator("#righe-preventivo")).to_contain_text("Gratuità")
+    expect(pagina.locator("#righe-preventivo")).to_contain_text("Ingresso gratuito")
     expect(pagina.locator("#righe-preventivo")).to_contain_text("Supplemento mostra abbinata")
     pagina.locator("#qty-intero").fill("10")
     expect(pagina.get_by_role("button", name="Conferma prenotazione")).to_be_disabled()
@@ -529,8 +529,9 @@ def _testata_pubblica(pagina):
     expect(testata.locator("#nav-pubblica a")).to_have_count(4)
     expect(testata.locator('#nav-pubblica a[href="/feedback"]')).to_have_text("La tua opinione")
     prenota = testata.get_by_role("link", name="Prenota", exact=True)
-    accesso = testata.get_by_role("link", name="Amministrazione", exact=True)
-    expect(accesso).to_have_attribute("href", "/admin")
+    accesso = testata.get_by_role("link", name="Area riservata", exact=True)
+    expect(accesso).to_have_attribute("href", "/admin/login")
+    expect(accesso).to_have_text("")
     barra, azione, admin = [
         elemento.bounding_box() for elemento in (testata.locator(".barra"), prenota, accesso)
     ]

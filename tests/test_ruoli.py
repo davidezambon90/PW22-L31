@@ -73,6 +73,8 @@ def test_operatore_operativo_e_api_senza_importi(app, admin_client, crea_visita,
                      "form-guida", "Salva orari", "Importo previsto"):
         assert elemento not in html
     assert "Prenotazioni annullate" in html
+    assert "Area operativa" in html and "Amministrazione" not in html
+    assert 'id="guida-dettaglio"' in html
     operativi = ["/dashboard", "/visite", "/sessioni", "/esperienze", "/guide", "/mostre", "/orari",
                  "/programmazioni", "/prenotazioni", f"/visite/{id_sessione}/prenotazioni",
                  f"/sessioni/{id_sessione}/prenotazioni", "/audioguide?data=2035-06-02"]
@@ -119,6 +121,7 @@ def test_guida_isolata_e_validazione_associazione(app, admin_client, ora_fissa, 
     token = accedi(guida, "guida")
     assert guida.get("/admin").location == "/admin/appuntamenti"
     assert "I miei appuntamenti" in guida.get("/admin/appuntamenti").get_data(as_text=True)
+    assert "Area guida" in guida.get("/admin/appuntamenti").get_data(as_text=True)
     for periodo, id_attesi in [("oggi", []), ("7", [sessione_a]), ("30", [sessione_a]), ("storico", [passata])]:
         esito = guida.get(BASE + "/appuntamenti", query_string={"periodo": periodo, "guida_id": guida_b})
         assert [x["id"] for x in esito.json["appuntamenti"]] == id_attesi
